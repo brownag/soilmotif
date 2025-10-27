@@ -6,30 +6,51 @@
 \title{Fit a Soil Property Shape Function}
 \usage{
 sm_motif(
-  x,
-  X,
+  observed,
+  params,
   FUN = sm_shape_sigmoid,
   ...,
-  ylim = c(1, 200),
+  depths = NULL,
+  ylim = .DEFAULT_DEPTH_RANGE,
   as_function = FALSE
 )
 
-sm_optim(x, X, ..., FUN = sm_shape_sigmoid, OPTFUN = sm_optim_rmse)
+sm_optim(
+  observed,
+  params,
+  ...,
+  FUN = sm_shape_sigmoid,
+  OPTFUN = sm_optim_rmse,
+  use_rust = FALSE,
+  compare = FALSE,
+  algorithm = "auto",
+  depths = NULL,
+  uncertainty_method = "none"
+)
 }
 \arguments{
-\item{x}{A continuous vector representing a soil property; e.g. spline output or otherwise made continuous (i.e. 1 unit intervals). See methods for spline/step interpolation.}
+\item{observed}{A continuous vector representing a soil property; e.g. spline output or otherwise made continuous (i.e. 1 unit intervals). See methods for spline/step interpolation.}
 
-\item{X}{Parameters for the shape function \code{FUN}}
+\item{params}{Parameters for the shape function \code{FUN}}
 
 \item{FUN}{Shape function. Defaults to \code{sm_shape_sigmoid()}}
 
 \item{...}{Additional arguments passed to \code{FUN}}
 
-\item{ylim}{numeric. Length 2 vector representing \code{Y} (depth) limits.}
+\item{depths}{numeric. Depth coordinates corresponding to observed values. If NULL (default), assumes uniform 1cm spacing: seq_along(observed).
+Must have the same length as observed if provided.}
 
-\item{as_function}{Return function that takes \code{Y} (depth) vector as input?}
+\item{ylim}{numeric. Length 2 vector representing depth limits for evaluation.}
+
+\item{as_function}{Return function that takes depth vector as input?}
 
 \item{OPTFUN}{Objective function. Defaults to \code{sm_optim_rmse()}.}
+
+\item{use_rust}{logical. If TRUE, attempt to use high-performance Rust backend (if available). Defaults to FALSE.}
+
+\item{compare}{logical. If TRUE, run both R and Rust implementations and return comparison results. Defaults to FALSE.}
+
+\item{algorithm}{character. Optimization algorithm for Rust backend. Options: "nelder_mead", "lbfgs", "particle_swarm", "simulated_annealing", "newton_cg", or "auto" (automatically selects best algorithm). Defaults to "nelder_mead".}
 }
 \value{
 numeric vector or function when \code{as_function=TRUE}
@@ -37,6 +58,30 @@ numeric vector or function when \code{as_function=TRUE}
 \description{
 Fit a Soil Property Shape Function
 }
+\details{
+sm_optim uses numerical optimization to find the best-fitting parameters for a given
+shape function. It employs Brent's method for single parameters and Nelder-Mead
+for multi-parameter optimization. Parameters are constrained to reasonable ranges
+(shape parameters typically in the range 0 to 1 for single parameters). For wetting_front motifs,
+parameters are automatically sorted after optimization.
+
+When use_rust=TRUE, the function uses the Rust backend with custom optimization
+algorithms. The Rust implementation provides significant performance improvements
+while maintaining identical results to the R implementation.
+}
+\section{Parameter Semantics by Motif Type}{
+
+\itemize{
+\item \strong{Uniform:} Single constant value
+\item \strong{Gradational:} c(start_value, end_value); order matters
+\item \strong{Exponential:} c(surface_value, decay_rate); order matters
+\item \strong{Wetting Front:} c(inflection_start, inflection_end); can be sorted
+\item \strong{Abrupt:} c(discontinuity_depth, transition_width); order matters
+\item \strong{Peak:} c(depth_of_max, width, skewness); order matters
+\item \strong{MiniMax:} c(depth_min, width_min, depth_max, width_max); order matters
+}
+}
+
 \examples{
 clay_spline <- inverse.rle(structure(list(lengths = c(19, 8, 5, 3, 1, 2, 1,
                              1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 2, 1, 3, 4, 17, 7,
@@ -54,4 +99,9 @@ legend("bottomleft", c("Input", "Initial", "Optimized"),
        pch = c("+", NA, NA),
        lty = c(NA, 2, 1),
        col = c("BLACK","RED","BLUE"))
+}
+\seealso{
+\code{\link{sm_optim}}, \code{\link{sm_shape_uniform}}, \code{\link{sm_shape_gradational}}, \code{\link{sm_shape_exponential}}, \code{\link{sm_shape_sigmoid}}, \code{\link{sm_shape_abrupt}}, \code{\link{sm_shape_peak}}, \code{\link{sm_shape_minimax}}
+
+\code{\link{sm_motif}}, \code{\link{sm_shape_uniform}}, \code{\link{sm_shape_gradational}}, \code{\link{sm_shape_exponential}}, \code{\link{sm_shape_sigmoid}}, \code{\link{sm_shape_abrupt}}, \code{\link{sm_shape_peak}}, \code{\link{sm_shape_minimax}}
 }

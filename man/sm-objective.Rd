@@ -3,24 +3,25 @@
 \name{sm_optim_rmse}
 \alias{sm_optim_rmse}
 \alias{sm_optim_ssq}
-\title{Objective Functions}
+\title{Objective Functions for Shape Optimization}
 \usage{
-sm_optim_rmse(x, y, ...)
+sm_optim_rmse(observed, predicted, ...)
 
-sm_optim_ssq(x, y, ...)
+sm_optim_ssq(observed, predicted, ...)
 }
 \arguments{
-\item{x}{numeric. Vector of "observed" values.}
+\item{observed}{numeric. Vector of observed values.}
 
-\item{y}{numeric. Vector of "predicted" values.}
+\item{predicted}{numeric. Vector of predicted values.}
 
 \item{...}{Additional arguments to statistics functions \code{mean()}, \code{sum()} etc. such as \code{na.rm}.}
 }
 \value{
-numeric
+numeric. The computed error metric (RMSE or SSQ).
 }
 \description{
-Objective Functions
+Calculate loss/cost metrics for comparing predicted and observed soil property values.
+\code{sm_optim_rmse} computes root mean squared error; \code{sm_optim_ssq} computes sum of squared errors.
 }
 \examples{
 sm_optim_rmse(1:10, runif(10))

@@ -1,4 +1,42 @@
+# R and RStudio
 .Rproj.user
 .Rhistory
 .RData
 .Ruserdata
+.Rcheck
+..Rcheck
+Rplots.pdf
+
+# Build artifacts
+src/*.o
+src/*.so
+src/*.a
+src/symbols.rds
+src/Makefile
+src/Makevars
+src/Makevars.win
+inst/libs/
+libs/
+
+# Rust/Cargo
+target/
+Cargo.lock
+*.rlib
+*.rmeta
+*.so
+
+# Package check
+*.tar.gz
+*.zip
+
+# Editor and IDE
+.vscode/
+.idea/
+*.swp
+*.swo
+*~
+.DS_Store
+
+# Temporary AI agent workspace (should NOT be committed)
+.github/working/
+CLAUDE.md
