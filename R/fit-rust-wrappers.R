@@ -1,6 +1,6 @@
 #' Rust Backend FFI Layer
 #'
-#' Defensive wrappers around extendr-generated FFI functions.
+#' Defensive wrappers around savvy-generated FFI functions.
 #'
 #' These wrappers provide:
 #' - Error handling via tryCatch()
@@ -9,7 +9,7 @@
 #' - Consistent error messaging
 #'
 #' Architecture:
-#' - extendr-wrappers.R (auto-generated): Direct .Call() to C symbols
+#' - 000-wrappers.R (savvy-generated): Direct .Call() to C symbols
 #' - fit-rust-wrappers.R (this file): Error handling + R fallbacks
 #' - batch-wrappers.R & horizons.R: User-facing APIs
 #'
@@ -27,7 +27,7 @@
 #' }
 sm_rust_backend_available <- function() {
   tryCatch({
-    .Call("wrap__check_rust_backend", PACKAGE = "soilmotif")
+    check_rust_backend()
     TRUE
   }, error = function(e) {
     FALSE
@@ -47,10 +47,8 @@ objective_rmse_rust <- function(observed, predicted) {
   }
   
   tryCatch({
-    .Call("wrap__objective_rmse_rust", 
-          as.numeric(observed), 
-          as.numeric(predicted),
-          PACKAGE = "soilmotif")
+    .Call(savvy_objective_rmse_rust__impl, as.numeric(observed), 
+          as.numeric(predicted))
   }, error = function(e) {
     warning("Rust RMSE failed: ", e$message, "; falling back to R")
     sqrt(mean((observed - predicted)^2))
@@ -70,10 +68,8 @@ objective_sse_rust <- function(observed, predicted) {
   }
   
   tryCatch({
-    .Call("wrap__objective_sse_rust", 
-          as.numeric(observed), 
-          as.numeric(predicted),
-          PACKAGE = "soilmotif")
+    .Call(savvy_objective_sse_rust__impl, as.numeric(observed), 
+          as.numeric(predicted))
   }, error = function(e) {
     warning("Rust SSE failed: ", e$message, "; falling back to R")
     sum((observed - predicted)^2)
@@ -93,10 +89,8 @@ objective_mae_rust <- function(observed, predicted) {
   }
   
   tryCatch({
-    .Call("wrap__objective_mae_rust", 
-          as.numeric(observed), 
-          as.numeric(predicted),
-          PACKAGE = "soilmotif")
+    .Call(savvy_objective_mae_rust__impl, as.numeric(observed), 
+          as.numeric(predicted))
   }, error = function(e) {
     warning("Rust MAE failed: ", e$message, "; falling back to R")
     mean(abs(observed - predicted))
@@ -119,10 +113,8 @@ objective_r2_rust <- function(observed, predicted) {
   }
   
   tryCatch({
-    .Call("wrap__objective_r2_rust", 
-          as.numeric(observed), 
-          as.numeric(predicted),
-          PACKAGE = "soilmotif")
+    .Call(savvy_objective_r2_rust__impl, as.numeric(observed), 
+          as.numeric(predicted))
   }, error = function(e) {
     warning("Rust R^2 failed: ", e$message, "; falling back to R")
     mean_obs <- mean(observed)
@@ -167,12 +159,10 @@ shape_eval_rust <- function(shape_type, x, params, ascending = TRUE) {
   rust_shape_type <- if (shape_type == "sigmoid") "wetting_front" else shape_type
   
   tryCatch({
-    result <- .Call("wrap__shape_eval_rust", 
-                    as.character(rust_shape_type),
+    result <- .Call(savvy_shape_eval_rust__impl, as.character(rust_shape_type),
                     as.numeric(x), 
                     as.numeric(params), 
-                    as.logical(ascending),
-                    PACKAGE = "soilmotif")
+                    as.logical(ascending))
     if (is.null(result)) {
       return(NULL)
     }
@@ -236,15 +226,13 @@ optimize_profile_rust_flexible <- function(observed, x, initial_params,
   rust_shape_type <- if (shape_type == "sigmoid") "wetting_front" else shape_type
 
   tryCatch({
-    result <- .Call("wrap__optimize_profile_rust_flexible",
-                    as.numeric(observed),
+    result <- .Call(savvy_optimize_profile_rust_flexible__impl, as.numeric(observed),
                     as.numeric(x),
                     as.numeric(initial_params),
                     as.character(rust_shape_type),
                     as.logical(ascending),
                     as.character(objective_type),
-                    as.character(algorithm),
-                    PACKAGE = "soilmotif")
+                    as.character(algorithm))
     as.numeric(result)
   }, error = function(e) {
     warning("Rust optimization failed: ", e$message,
@@ -439,13 +427,11 @@ objective_weighted_rmse_rust <- function(observed, predicted, depths, target_dep
   }
 
   tryCatch({
-    .Call("wrap__objective_weighted_rmse_rust",
-          as.numeric(observed),
+    .Call(savvy_objective_weighted_rmse_rust__impl, as.numeric(observed),
           as.numeric(predicted),
           as.numeric(depths),
           as.numeric(target_depth),
-          as.numeric(weight_factor),
-          PACKAGE = "soilmotif")
+          as.numeric(weight_factor))
   }, error = function(e) {
     warning("Rust weighted RMSE failed: ", e$message, "; falling back to R")
     weights <- exp(-weight_factor * abs(depths - target_depth))
@@ -471,13 +457,11 @@ objective_ordinal_rust <- function(observed, predicted, depths, underpredict_pen
   }
 
   tryCatch({
-    .Call("wrap__objective_ordinal_rust",
-          as.numeric(observed),
+    .Call(savvy_objective_ordinal_rust__impl, as.numeric(observed),
           as.numeric(predicted),
           as.numeric(depths),
           as.numeric(underpredict_penalty),
-          as.numeric(overpredict_penalty),
-          PACKAGE = "soilmotif")
+          as.numeric(overpredict_penalty))
   }, error = function(e) {
     warning("Rust ordinal error failed: ", e$message, "; falling back to R")
     errors <- observed - predicted
@@ -505,14 +489,12 @@ objective_bounded_rust <- function(observed, predicted, depths, obs_min, obs_max
   }
 
   tryCatch({
-    .Call("wrap__objective_bounded_rust",
-          as.numeric(observed),
+    .Call(savvy_objective_bounded_rust__impl, as.numeric(observed),
           as.numeric(predicted),
           as.numeric(depths),
           as.numeric(obs_min),
           as.numeric(obs_max),
-          as.numeric(penalty_factor),
-          PACKAGE = "soilmotif")
+          as.numeric(penalty_factor))
   }, error = function(e) {
     warning("Rust bounded error failed: ", e$message, "; falling back to R")
     out_of_bounds <- (predicted < obs_min) | (predicted > obs_max)
@@ -540,12 +522,10 @@ objective_huber_rust <- function(observed, predicted, depths, delta) {
   }
 
   tryCatch({
-    .Call("wrap__objective_huber_rust",
-          as.numeric(observed),
+    .Call(savvy_objective_huber_rust__impl, as.numeric(observed),
           as.numeric(predicted),
           as.numeric(depths),
-          as.numeric(delta),
-          PACKAGE = "soilmotif")
+          as.numeric(delta))
   }, error = function(e) {
     warning("Rust Huber loss failed: ", e$message, "; falling back to R")
     errors <- observed - predicted
@@ -574,12 +554,10 @@ objective_quantile_rust <- function(observed, predicted, depths, quantile) {
   }
 
   tryCatch({
-    .Call("wrap__objective_quantile_rust",
-          as.numeric(observed),
+    .Call(savvy_objective_quantile_rust__impl, as.numeric(observed),
           as.numeric(predicted),
           as.numeric(depths),
-          as.numeric(quantile),
-          PACKAGE = "soilmotif")
+          as.numeric(quantile))
   }, error = function(e) {
     warning("Rust quantile loss failed: ", e$message, "; falling back to R")
     errors <- observed - predicted
@@ -604,11 +582,9 @@ recommend_optimizer_rust <- function(n_params, n_obs, objective_type) {
   }
 
   tryCatch({
-    .Call("wrap__recommend_optimizer_rust",
-          as.integer(n_params),
+    .Call(savvy_recommend_optimizer_rust__impl, as.integer(n_params),
           as.integer(n_obs),
-          as.character(objective_type),
-          PACKAGE = "soilmotif")
+          as.character(objective_type))
   }, error = function(e) {
     warning("Rust algorithm recommendation failed: ", e$message)
     if (n_params <= 3) "nelder_mead" else "particle_swarm"
@@ -631,13 +607,11 @@ optimize_profile_rust <- function(observed, x, initial_params, shape_type, ascen
   }
 
   tryCatch({
-    .Call("wrap__optimize_profile_rust",
-          as.numeric(observed),
+    .Call(savvy_optimize_profile_rust__impl, as.numeric(observed),
           as.numeric(x),
           as.numeric(initial_params),
           as.character(shape_type),
-          as.logical(ascending),
-          PACKAGE = "soilmotif")
+          as.logical(ascending))
   }, error = function(e) {
     warning("Rust single profile optimization failed: ", e$message,
             "; returning initial parameters")
@@ -662,14 +636,12 @@ batch_optimize_profiles_rust <- function(profiles_list, params_list, x, shape_ty
   }
 
   tryCatch({
-    .Call("wrap__batch_optimize_profiles_rust",
-          profiles_list,
+    .Call(savvy_batch_optimize_profiles_rust__impl, profiles_list,
           params_list,
           as.numeric(x),
           as.character(shape_type),
           as.logical(ascending),
-          as.character(objective_type),
-          PACKAGE = "soilmotif")
+          as.character(objective_type))
   }, error = function(e) {
     stop("Rust batch optimization failed: ", e$message)
   })
@@ -690,18 +662,16 @@ bootstrap_engine_rust <- function(observed, depths, initial_params, config) {
   }
 
   tryCatch({
-    .Call("wrap__bootstrap_engine_rust",
-          as.numeric(observed),
+    .Call(savvy_bootstrap_engine_rust__impl, as.numeric(observed),
           as.numeric(depths),
           as.numeric(initial_params),
-          config,
-          PACKAGE = "soilmotif")
+          config)
   }, error = function(e) {
     stop("Rust bootstrap failed: ", e$message)
   })
 }
 
-# Note: mahalanobis_boundary_detection_rust and fuzzy_kmeans_rust are auto-generated by extendr
-# and exported from extendr-wrappers.R. They call the Rust FFI directly.
+# Note: mahalanobis_boundary_detection_rust and fuzzy_kmeans_rust are generated by savvy
+# in 000-wrappers.R. They call the Rust FFI directly.
 # These wrappers had previously been defined here but were causing shadowing issues.
-# Use the extendr-generated versions from extendr-wrappers.R which correctly call the FFI symbols.
+# Use the savvy-generated versions from 000-wrappers.R which correctly call the FFI symbols.

@@ -439,11 +439,7 @@
   # Try Rust implementation first if available
   if (sm_rust_backend_available()) {
     tryCatch({
-      return(.Call(
-        "wrap__mahalanobis_boundary_detection_rust",
-        element_matrix, depths, as.integer(window_size),
-        PACKAGE = "soilmotif"
-      ))
+      return(mahalanobis_boundary_detection_rust(element_matrix, depths, as.integer(window_size)))
     }, error = function(e) {
       # Fall back to R implementation
       NULL
@@ -913,13 +909,9 @@ sm_horizon_classify_fuzzy <- function(data,
       }
 
       # Call Rust implementation directly via .Call
-      rust_result <- .Call(
-        "wrap__fuzzy_kmeans_rust",
-        element_matrix, as.integer(n_horizons), as.numeric(m),
+      rust_result <- fuzzy_kmeans_rust(element_matrix, as.integer(n_horizons), as.numeric(m),
         as.integer(max_iter), as.numeric(tolerance),
-        centers_init,
-        PACKAGE = "soilmotif"
-      )
+        centers_init)
 
       # Convert Rust result to expected format
       result_raw <- list(
