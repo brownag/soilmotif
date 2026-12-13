@@ -10,6 +10,7 @@
 #' @keywords internal
 #' @noRd 
 .calc_fit_stats <- function(observed, predicted, n_params) {
+  residuals <- observed - predicted
   ss_res <- sum(residuals^2)
   ss_tot <- sum((observed - mean(observed))^2)
   rmse <- sqrt(mean(residuals^2))
