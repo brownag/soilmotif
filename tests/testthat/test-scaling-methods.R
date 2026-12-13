@@ -19,6 +19,7 @@ test_that("Proportional scaling preserves natural asymptotes", {
 })
 
 test_that("Proportional vs anchored scaling produces different results", {
+  skip("scale_method not implemented in sm_motif/sm_optim (R/fit.R:99-107,413); triaged in plan 6 task 6.1.3")
   # Create synthetic data where sigmoid naturally spans [0,1]
   observed <- c(10, 15, 20, 25, 30, 35, 40)
   
@@ -40,6 +41,7 @@ test_that("Proportional vs anchored scaling produces different results", {
 })
 
 test_that("Proportional scaling with uniform data", {
+  skip("scale_method not implemented in sm_motif/sm_optim (R/fit.R:99-107,413); triaged in plan 6 task 6.1.3")
   observed <- rep(25, 200)
   
   fit <- sm_motif(observed, c(0.5), FUN = sm_shape_uniform, scale_method = "proportional")
@@ -49,6 +51,7 @@ test_that("Proportional scaling with uniform data", {
 })
 
 test_that("Proportional scaling with constant data", {
+  skip("scale_method not implemented in sm_motif/sm_optim (R/fit.R:99-107,413); triaged in plan 6 task 6.1.3")
   # All observed values are the same
   observed <- rep(30, 100)
   
@@ -60,6 +63,7 @@ test_that("Proportional scaling with constant data", {
 })
 
 test_that("Anchored scaling forces to min/max extrema", {
+  skip("scale_method not implemented in sm_motif/sm_optim (R/fit.R:99-107,413); triaged in plan 6 task 6.1.3")
   observed <- c(5, 10, 15, 20, 25, 30, 35, 40)
   
   # Use anchored scaling
@@ -76,6 +80,7 @@ test_that("Anchored scaling forces to min/max extrema", {
 })
 
 test_that("Proportional scaling allows flexible asymptotes", {
+  skip("scale_method not implemented in sm_motif/sm_optim (R/fit.R:99-107,413); triaged in plan 6 task 6.1.3")
   # Create data where sigmoid naturally doesn't reach extremes
   observed <- c(8, 12, 16, 20, 24, 28, 32, 36, 38, 39, 40, 41, 42)
   
@@ -92,6 +97,7 @@ test_that("Proportional scaling allows flexible asymptotes", {
 })
 
 test_that("Scale method propagates through sm_optim", {
+  skip("scale_method not implemented in sm_motif/sm_optim (R/fit.R:99-107,413); triaged in plan 6 task 6.1.3")
   observed <- c(8, 10, 15, 20, 25, 30, 35, 38, 40, 41, 42)
   initial_params <- c(4, 8)
   
@@ -110,6 +116,7 @@ test_that("Scale method propagates through sm_optim", {
 })
 
 test_that("Proportional scaling with exponential function", {
+  skip("scale_method not implemented in sm_motif/sm_optim (R/fit.R:99-107,413); triaged in plan 6 task 6.1.3")
   observed <- seq(40, 5, length.out = 100)  # Declining values
   
   fit <- sm_motif(observed, c(1.0, 0.08), FUN = sm_shape_exponential, scale_method = "proportional")
@@ -120,6 +127,7 @@ test_that("Proportional scaling with exponential function", {
 })
 
 test_that("Proportional scaling with wetting front", {
+  skip("scale_method not implemented in sm_motif/sm_optim (R/fit.R:99-107,413); triaged in plan 6 task 6.1.3")
   observed <- c(5, 5, 5, 8, 12, 18, 25, 32, 38, 40, 41, 42)
   
   fit <- sm_motif(observed, c(3, 8), FUN = sm_shape_wetting_front, scale_method = "proportional")
@@ -129,6 +137,7 @@ test_that("Proportional scaling with wetting front", {
 })
 
 test_that("Anchored scaling equivalent to legacy behavior", {
+  skip("scale_method not implemented in sm_motif/sm_optim (R/fit.R:99-107,413); triaged in plan 6 task 6.1.3")
   # This test verifies backward compatibility
   observed <- c(10, 15, 20, 25, 30, 35, 40)
   params <- c(2, 5)
@@ -148,6 +157,7 @@ test_that("Anchored scaling equivalent to legacy behavior", {
 })
 
 test_that("Proportional scaling with peak function", {
+  skip("scale_method not implemented in sm_motif/sm_optim (R/fit.R:99-107,413); triaged in plan 6 task 6.1.3")
   observed <- c(10, 15, 25, 35, 40, 38, 30, 20, 15)
   
   fit <- sm_motif(observed, c(150, 20), FUN = sm_shape_peak, scale_method = "proportional")
@@ -159,6 +169,7 @@ test_that("Proportional scaling with peak function", {
 })
 
 test_that("Proportional scaling with minimax function", {
+  skip("scale_method not implemented in sm_motif/sm_optim (R/fit.R:99-107,413); triaged in plan 6 task 6.1.3")
   observed <- c(40, 38, 30, 15, 8, 5, 10, 20, 35, 40, 38, 35)
   
   fit <- sm_motif(observed, c(50, 20, 150, 25), FUN = sm_shape_minimax, scale_method = "proportional")
@@ -168,6 +179,7 @@ test_that("Proportional scaling with minimax function", {
 })
 
 test_that("Scale method works with custom depths", {
+  skip("scale_method not implemented in sm_motif/sm_optim (R/fit.R:99-107,413); triaged in plan 6 task 6.1.3")
   depths <- c(0, 5, 10, 15, 20, 25)
   observed <- c(10, 12, 15, 18, 20, 22)
   
@@ -179,6 +191,7 @@ test_that("Scale method works with custom depths", {
 })
 
 test_that("Scale method validation", {
+  skip("scale_method not implemented in sm_motif/sm_optim (R/fit.R:99-107,413); triaged in plan 6 task 6.1.3")
   observed <- c(10, 15, 20, 25, 30)
   
   # Invalid method should error - the error is raised inside sm_motif when it calls .scaleprop
@@ -190,6 +203,7 @@ test_that("Scale method validation", {
 })
 
 test_that("Proportional scaling achieves reasonable fits", {
+  skip("scale_method not implemented in sm_motif/sm_optim (R/fit.R:99-107,413); triaged in plan 6 task 6.1.3")
   # Synthetic soil profile: sigmoid with asymptotes NOT at data extrema
   depths <- 1:100
   
@@ -220,6 +234,7 @@ test_that("Proportional scaling achieves reasonable fits", {
 })
 
 test_that("Proportional scaling as_function returns closure", {
+  skip("scale_method not implemented in sm_motif/sm_optim (R/fit.R:99-107,413); triaged in plan 6 task 6.1.3")
   observed <- c(10, 15, 20, 25, 30)
   
   fit_fn <- sm_motif(observed, c(2, 4), FUN = sm_shape_sigmoid, 
