@@ -5,9 +5,6 @@
 ^misc$
 ^\.github/working$
 ^\.\.Rcheck$
-^Cargo\.lock$
-^rust-toolchain\.toml$
-^target/
 ^Makefile$
 ^scripts$
 ^\.github$
@@ -19,3 +16,6 @@
 ^src/Makevars$
 ^src/Makevars\.win$
 ^AGENTS\.md$
+
+^src/rust/\.cargo$
+^src/rust/target$

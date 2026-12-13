@@ -10,9 +10,7 @@ License: GPL (>= 3)
 Encoding: UTF-8
 LazyData: true
 Depends: R (>= 4.1.0)
-SystemRequirements:
-    Cargo (>= 1.56; https://rustup.rs),
-    OpenBLAS
+SystemRequirements: Cargo (Rust's package manager), rustc (>= 1.81)
 RoxygenNote: 7.3.3
 Roxygen: list(markdown = TRUE)
 Imports: 
@@ -30,4 +28,3 @@ Suggests:
     rmarkdown
 Config/testthat/edition: 3
 VignetteBuilder: knitr
-Config/rextendr/version: 0.4.1

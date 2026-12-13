@@ -1,13 +1,40 @@
-# Makevars for R build of soilmotif with Rust backend
-# The Rust library (built by Cargo) contains extendr-generated R_init_soilmotif_extendr
-# We compile a minimal C wrapper that creates R_init_soilmotif, which calls the Rust function
+TARGET = @TARGET@
 
-# C wrapper that defines R_init_soilmotif for R's registration
-SOURCES = entrypoint.c
+PROFILE = @PROFILE@
+FEATURE_FLAGS = @FEATURE_FLAGS@
 
-# Compiled objects
-OBJECTS = entrypoint.o
+# Add flags if necessary
+RUSTFLAGS =
 
-# Link with the Rust library built by Cargo
-# The library is placed in ./soilmotif.so by build process
-PKG_LIBS = -L. -lsoilmotif
+TARGET_DIR = $(CURDIR)/rust/target
+LIBDIR = $(TARGET_DIR)/$(TARGET)/$(subst dev,debug,$(PROFILE))
+STATLIB = $(LIBDIR)/libsoilmotif_r.a
+PKG_LIBS = -L$(LIBDIR) -lsoilmotif_r
+
+CARGO_BUILD_ARGS = --lib --profile $(PROFILE) $(FEATURE_FLAGS) --locked -j 2 --manifest-path=./rust/Cargo.toml -p soilmotif-r --target-dir $(TARGET_DIR)
+export CARGO_HOME = $(CURDIR)/rust/cargo-home
+
+all: $(SHLIB) clean_intermediate
+
+$(SHLIB): $(STATLIB)
+
+$(STATLIB):
+	# In some environments, ~/.cargo/bin might not be included in PATH, so we need
+	# to set it here to ensure cargo can be invoked. It is appended to PATH and
+	# therefore is only used if cargo is absent from the user's PATH.
+	export PATH="$(PATH):$(HOME)/.cargo/bin" && \
+	  export CC="$(CC)" && \
+	  export CFLAGS="$(CFLAGS)" && \
+	  export RUSTFLAGS="$(RUSTFLAGS)" && \
+	  @BEFORE_CARGO_BUILD@ \
+	  echo "cargo build $(CARGO_BUILD_ARGS)" && \
+	  cargo build $(CARGO_BUILD_ARGS)
+
+clean_intermediate: $(SHLIB)
+	rm -f $(STATLIB)
+	rm -Rf ./rust/target ./rust/cargo-home
+
+clean:
+	rm -Rf $(SHLIB) $(OBJECTS) $(STATLIB) ./rust/target ./rust/cargo-home
+
+.PHONY: all clean_intermediate clean

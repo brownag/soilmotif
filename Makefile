@@ -3,7 +3,13 @@
 # This Makefile contains common development workflows for the soilmotif R package.
 # It is ignored by .Rbuildignore and should not be included in package builds.
 
-.PHONY: help install test check docs clean all ffi-document ffi-install ffi-test
+.PHONY: sync help install test check docs clean all ffi-document ffi-install ffi-test
+
+# Copy soilmotif-core and soilmotif-r into src/rust/, then regenerate wrappers
+SOILMOTIF_RS ?= ../soilmotif-rs
+sync:
+	sh $(SOILMOTIF_RS)/scripts/sync-r-package.sh .
+	savvy-cli update . src/rust/soilmotif-r
 
 # Default target
 help:
@@ -19,7 +25,7 @@ help:
 	@echo "  clean        - Clean build artifacts"
 	@echo ""
 	@echo "FFI Development (Rust-R Integration):"
-	@echo "  ffi-document - Regenerate R wrappers from Rust FFI (rextendr)"
+	@echo "  ffi-document - Regenerate R wrappers and src/init.c (savvy-cli)"
 	@echo "  ffi-install  - Full FFI build+install with verification"
 	@echo "  ffi-test     - Verify all registered FFI functions are callable"
 	@echo ""
@@ -65,12 +71,12 @@ clean:
 
 # FFI Development Targets
 
-# Regenerate R FFI wrappers from Rust definitions using rextendr
+# Regenerate R FFI wrappers from Rust definitions using savvy-cli
 ffi-document:
 	@echo "Regenerating R FFI wrappers from Rust code..."
-	@echo "This regenerates R/extendr-wrappers.R from src/lib.rs #[extendr] definitions"
-	R -e "if (!requireNamespace('rextendr')) install.packages('rextendr'); rextendr::document()"
-	@echo "✓ FFI wrappers regenerated"
+	@echo "This regenerates R/000-wrappers.R and src/init.c from the #[savvy] definitions"
+	savvy-cli update . src/rust/soilmotif-r
+	@echo "FFI wrappers regenerated"
 	@echo "Next: Run 'make install' to build with updated wrappers"
 
 # Full FFI build+install with verification
@@ -94,8 +100,8 @@ ffi-test:
 		cat('FAILED: Rust backend not available\n'); \
 		quit(status=1) \
 	}; \
-	cat('✓ Rust backend is available\n'); \
-	funcs <- c('check_rust_backend', 'test_multi_param_rust', 'objective_rmse_rust', \
+	cat('Rust backend is available\n'); \
+	funcs <- c('check_rust_backend', 'objective_rmse_rust', \
 	           'objective_sse_rust', 'objective_mae_rust', 'objective_r2_rust', \
 	           'objective_weighted_rmse_rust', 'objective_ordinal_rust', \
 	           'objective_bounded_rust', 'objective_huber_rust', \

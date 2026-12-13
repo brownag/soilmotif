@@ -1,13 +1,44 @@
-# Makevars for R build of soilmotif with Rust backend (Windows)
-# The Rust library (built by Cargo) contains extendr-generated R_init_soilmotif_extendr
-# We compile a minimal C wrapper that creates R_init_soilmotif, which calls the Rust function
+TARGET = @TARGET@
 
-# C wrapper that defines R_init_soilmotif for R's registration
-SOURCES = entrypoint.c
+PROFILE = @PROFILE@
+FEATURE_FLAGS = @FEATURE_FLAGS@
 
-# Compiled objects
-OBJECTS = entrypoint.o
+# Add flags if necessary
+RUSTFLAGS = 
 
-# Link with the Rust library built by Cargo
-# The library is placed in ./soilmotif.so by build process
-PKG_LIBS = -L. -lsoilmotif
+TARGET_DIR = $(CURDIR)/rust/target
+LIBDIR = $(TARGET_DIR)/$(TARGET)/$(subst dev,debug,$(PROFILE))
+STATLIB = $(LIBDIR)/libsoilmotif_r.a
+PKG_LIBS = -L$(LIBDIR) -lsoilmotif_r -lws2_32 -ladvapi32 -luserenv -lbcrypt -lntdll
+
+# Rtools doesn't have the linker in the location that cargo expects, so we need
+# to overwrite it via configuration.
+CARGO_LINKER = x86_64-w64-mingw32.static.posix-gcc.exe
+
+all: $(SHLIB) clean_intermediate
+
+$(SHLIB): $(STATLIB)
+
+$(STATLIB):
+	# When the GNU toolchain is used (i.e. on CRAN), -lgcc_eh is specified for
+	# building proc-macro2, but Rtools doesn't contain libgcc_eh. This isn't used
+	# in actual, but we need this tweak to please the compiler.
+	mkdir -p $(LIBDIR)/libgcc_mock && touch $(LIBDIR)/libgcc_mock/libgcc_eh.a
+
+	export CARGO_HOME="$(CURDIR)/rust/cargo-home" && \
+	  export CARGO_TARGET_X86_64_PC_WINDOWS_GNU_LINKER="$(CARGO_LINKER)" && \
+	  export LIBRARY_PATH="$${LIBRARY_PATH};$(LIBDIR)/libgcc_mock" && \
+	  export CC="$(CC)" && \
+	  export CFLAGS="$(CFLAGS)" && \
+	  export RUSTFLAGS="$(RUSTFLAGS)" && \
+	  echo "cargo build --target $(TARGET) --lib --profile $(PROFILE) $(FEATURE_FLAGS) --locked -j 2" && \
+	  cargo build --target $(TARGET) --lib --profile $(PROFILE) $(FEATURE_FLAGS) --locked -j 2 --manifest-path ./rust/Cargo.toml -p soilmotif-r --target-dir $(TARGET_DIR)
+
+clean_intermediate: $(SHLIB)
+	rm -f $(STATLIB)
+	rm -Rf ./rust/target ./rust/cargo-home
+
+clean:
+	rm -Rf $(SHLIB) $(OBJECTS) $(STATLIB) ./rust/target ./rust/cargo-home
+
+.PHONY: all clean_intermediate clean
