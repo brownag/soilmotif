@@ -581,7 +581,7 @@ sm_shape_spline <- function(depth, control_points, type = "monotone", ascending 
         stop("for monotone spline with ascending=TRUE, values must be non-decreasing")
       }
     } else if (type == "monotone" && !ascending) {
-      if (!is.unsorted(rev(values))) {  # Reverse and check unsorted
+      if (is.unsorted(rev(values))) {  # reversed non-increasing values are non-decreasing
         stop("for monotone spline with ascending=FALSE, values must be non-increasing")
       }
     }
