@@ -24,3 +24,4 @@ rand_pcg = "0.9"
 default = ["rayon-support"]
 rayon-support = []
 ffi = ["dep:savvy"]
+

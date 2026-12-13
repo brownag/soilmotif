@@ -10,7 +10,7 @@ sm_rust_backend_available()
 logical TRUE if Rust backend is available
 }
 \description{
-Defensive wrappers around extendr-generated FFI functions.
+Defensive wrappers around savvy-generated FFI functions.
 }
 \details{
 These wrappers provide:
@@ -23,7 +23,7 @@ These wrappers provide:
 
 Architecture:
 \itemize{
-\item extendr-wrappers.R (auto-generated): Direct .Call() to C symbols
+\item 000-wrappers.R (savvy-generated): Direct .Call() to C symbols
 \item fit-rust-wrappers.R (this file): Error handling + R fallbacks
 \item batch-wrappers.R & horizons.R: User-facing APIs
 }

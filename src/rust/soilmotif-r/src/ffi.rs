@@ -1,7 +1,7 @@
 //! savvy wrappers exposed to R.
 //!
 //! Numeric arguments use `NumericSexp` / `NumericScalar` so integer or double
-//! inputs both work (extendr coerced silently; savvy scalars are strict).
+//! inputs both work (savvy scalars are otherwise strict).
 
 use ndarray::{Array2, ShapeBuilder};
 use savvy::{
@@ -95,8 +95,6 @@ fn list_of_vecs(l: &ListSexp, what: &str) -> savvy::Result<Vec<Vec<f64>>> {
 // --- exports --------------------------------------------------------------
 
 /// Check that the Rust backend is available.
-///
-/// @export
 #[savvy]
 fn check_rust_backend() -> savvy::Result<savvy::Sexp> {
     let mut out = savvy::OwnedStringSexp::new(1)?;

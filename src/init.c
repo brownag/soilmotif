@@ -64,6 +64,16 @@ SEXP savvy_mahalanobis_boundary_detection_rust__impl(SEXP c_arg__element_matrix,
     return handle_result(res);
 }
 
+SEXP savvy_mpspline_eval_csr_rust__impl(SEXP c_arg__c0, SEXP c_arg__c1, SEXP c_arg__c2, SEXP c_arg__bounds, SEXP c_arg__seg_offsets, SEXP c_arg__depths, SEXP c_arg__breaks, SEXP c_arg__vlow, SEXP c_arg__vhigh) {
+    SEXP res = savvy_mpspline_eval_csr_rust__ffi(c_arg__c0, c_arg__c1, c_arg__c2, c_arg__bounds, c_arg__seg_offsets, c_arg__depths, c_arg__breaks, c_arg__vlow, c_arg__vhigh);
+    return handle_result(res);
+}
+
+SEXP savvy_mpspline_fit_csr_rust__impl(SEXP c_arg__top, SEXP c_arg__bottom, SEXP c_arg__value, SEXP c_arg__group_offsets, SEXP c_arg__lambda, SEXP c_arg__fidelity_name, SEXP c_arg__bd, SEXP c_arg__rf) {
+    SEXP res = savvy_mpspline_fit_csr_rust__ffi(c_arg__top, c_arg__bottom, c_arg__value, c_arg__group_offsets, c_arg__lambda, c_arg__fidelity_name, c_arg__bd, c_arg__rf);
+    return handle_result(res);
+}
+
 SEXP savvy_objective_bounded_rust__impl(SEXP c_arg__observed, SEXP c_arg__predicted, SEXP c_arg__depths, SEXP c_arg__obs_min, SEXP c_arg__obs_max, SEXP c_arg__penalty_factor) {
     SEXP res = savvy_objective_bounded_rust__ffi(c_arg__observed, c_arg__predicted, c_arg__depths, c_arg__obs_min, c_arg__obs_max, c_arg__penalty_factor);
     return handle_result(res);
@@ -134,6 +144,11 @@ SEXP savvy_shape_eval_rust__impl(SEXP c_arg__shape_type, SEXP c_arg__x, SEXP c_a
     return handle_result(res);
 }
 
+SEXP savvy_stock_csr_rust__impl(SEXP c_arg__top, SEXP c_arg__bottom, SEXP c_arg__value, SEXP c_arg__group_offsets, SEXP c_arg__bd, SEXP c_arg__rf, SEXP c_arg__lambda, SEXP c_arg__z_top, SEXP c_arg__z_bottom) {
+    SEXP res = savvy_stock_csr_rust__ffi(c_arg__top, c_arg__bottom, c_arg__value, c_arg__group_offsets, c_arg__bd, c_arg__rf, c_arg__lambda, c_arg__z_top, c_arg__z_bottom);
+    return handle_result(res);
+}
+
 
 static const R_CallMethodDef CallEntries[] = {
     {"savvy_batch_optimize_profiles_rust__impl", (DL_FUNC) &savvy_batch_optimize_profiles_rust__impl, 6},
@@ -141,6 +156,8 @@ static const R_CallMethodDef CallEntries[] = {
     {"savvy_check_rust_backend__impl", (DL_FUNC) &savvy_check_rust_backend__impl, 0},
     {"savvy_fuzzy_kmeans_rust__impl", (DL_FUNC) &savvy_fuzzy_kmeans_rust__impl, 6},
     {"savvy_mahalanobis_boundary_detection_rust__impl", (DL_FUNC) &savvy_mahalanobis_boundary_detection_rust__impl, 3},
+    {"savvy_mpspline_eval_csr_rust__impl", (DL_FUNC) &savvy_mpspline_eval_csr_rust__impl, 9},
+    {"savvy_mpspline_fit_csr_rust__impl", (DL_FUNC) &savvy_mpspline_fit_csr_rust__impl, 8},
     {"savvy_objective_bounded_rust__impl", (DL_FUNC) &savvy_objective_bounded_rust__impl, 6},
     {"savvy_objective_huber_rust__impl", (DL_FUNC) &savvy_objective_huber_rust__impl, 4},
     {"savvy_objective_mae_rust__impl", (DL_FUNC) &savvy_objective_mae_rust__impl, 2},
@@ -155,6 +172,7 @@ static const R_CallMethodDef CallEntries[] = {
     {"savvy_optimize_with_uncertainty_rust__impl", (DL_FUNC) &savvy_optimize_with_uncertainty_rust__impl, 7},
     {"savvy_recommend_optimizer_rust__impl", (DL_FUNC) &savvy_recommend_optimizer_rust__impl, 3},
     {"savvy_shape_eval_rust__impl", (DL_FUNC) &savvy_shape_eval_rust__impl, 4},
+    {"savvy_stock_csr_rust__impl", (DL_FUNC) &savvy_stock_csr_rust__impl, 9},
     {NULL, NULL, 0}
 };
 

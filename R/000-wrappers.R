@@ -59,8 +59,6 @@ NULL
 }
 
 #' Check that the Rust backend is available.
-#'
-#' @export
 `check_rust_backend` <- function() {
   .Call(savvy_check_rust_backend__impl)
 }
@@ -88,6 +86,28 @@ NULL
 #' @keywords internal
 `mahalanobis_boundary_detection_rust` <- function(`element_matrix`, `depths`, `window_size`) {
   .Call(savvy_mahalanobis_boundary_detection_rust__impl, `element_matrix`, `depths`, `window_size`)
+}
+
+#' Evaluate a fit from `mpspline_fit_csr_rust` at `depths` and `breaks`.
+#'
+#' Returns `estimates` (profile-major, n_profiles x length(depths)) and
+#' `interval` (profile-major, n_profiles x (length(breaks) - 1)); NaN
+#' outside a profile's extent.
+#'
+#' @keywords internal
+`mpspline_eval_csr_rust` <- function(`c0`, `c1`, `c2`, `bounds`, `seg_offsets`, `depths`, `breaks`, `vlow`, `vhigh`) {
+  .Call(savvy_mpspline_eval_csr_rust__impl, `c0`, `c1`, `c2`, `bounds`, `seg_offsets`, `depths`, `breaks`, `vlow`, `vhigh`)
+}
+
+#' Fit CSR profiles.
+#'
+#' `lambda` is a scalar or one value per profile; `fidelity` is
+#' "unweighted" or "mass_weighted"; `bd`/`rf` may be NULL.
+#' Returns c0, c1, c2, bounds and seg_offsets (n_profiles + 1, 0-based).
+#'
+#' @keywords internal
+`mpspline_fit_csr_rust` <- function(`top`, `bottom`, `value`, `group_offsets`, `lambda`, `fidelity_name`, `bd`, `rf`) {
+  .Call(savvy_mpspline_fit_csr_rust__impl, `top`, `bottom`, `value`, `group_offsets`, `lambda`, `fidelity_name`, `bd`, `rf`)
 }
 
 #' Compute bounded error.
@@ -186,6 +206,13 @@ NULL
 #' @keywords internal
 `shape_eval_rust` <- function(`shape_type`, `x`, `params`, `ascending`) {
   .Call(savvy_shape_eval_rust__impl, `shape_type`, `x`, `params`, `ascending`)
+}
+
+#' Stock (Mg C/ha) per profile over `[z_top, z_bottom]` cm.
+#'
+#' @keywords internal
+`stock_csr_rust` <- function(`top`, `bottom`, `value`, `group_offsets`, `bd`, `rf`, `lambda`, `z_top`, `z_bottom`) {
+  .Call(savvy_stock_csr_rust__impl, `top`, `bottom`, `value`, `group_offsets`, `bd`, `rf`, `lambda`, `z_top`, `z_bottom`)
 }
 
 

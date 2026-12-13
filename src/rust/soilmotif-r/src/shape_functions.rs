@@ -90,6 +90,38 @@ fn check_spline_points(control_points: &[f64]) -> Result<(), String> {
     Ok(())
 }
 
+/// Legacy wetting front, verbatim (piecewise quadratic, no exp/tanh).
+// legacy compat: R and the legacy optimizer accept start >= end
+fn legacy_wetting_front(x: &[f64], params: &[f64], ascending: bool) -> Vec<f64> {
+    let start = params[0];
+    let end = params[1];
+    let midpoint = (start + end) / 2.0;
+    let range = end - start;
+    x.iter()
+        .map(|&xi| {
+            let val = if xi < midpoint {
+                let norm = (xi - start) / range;
+                let clamped_norm = norm.max(0.0).min(1.0);
+                2.0 * clamped_norm * clamped_norm
+            } else {
+                let norm = (xi - end) / range;
+                let clamped_norm = norm.max(-1.0).min(0.0);
+                1.0 - 2.0 * clamped_norm * clamped_norm
+            };
+            let final_val = val.max(0.0).min(1.0);
+            if ascending {
+                final_val
+            } else {
+                1.0 - final_val
+            }
+        })
+        .collect()
+}
+
+fn is_reversed_wetting_front(kind: ShapeKind, p: &[f64]) -> bool {
+    kind == ShapeKind::WettingFront && p[0] >= p[1]
+}
+
 fn run_eval(
     kind: ShapeKind,
     x: &[f64],
@@ -103,6 +135,10 @@ fn run_eval(
         // Legacy level is unclamped; core clamps to [0, 1], which makes the
         // optimizer cost flat outside that range (simulated annealing drifts).
         return Ok(vec![p[0]; x.len()]);
+    }
+    // legacy compat: R and the legacy optimizer accept start >= end
+    if is_reversed_wetting_front(kind, &p) {
+        return Ok(legacy_wetting_front(x, &p, ascending));
     }
     let mut out = vec![0.0; x.len()];
     let mut scratch = vec![0.0; shape_eval_scratch_len(kind, p.len())];
@@ -122,6 +158,22 @@ fn run_gradient(
     let p = legacy_params(kind, params);
     if kind == ShapeKind::Uniform {
         return Ok(vec![vec![1.0]; x.len()]);
+    }
+    // legacy compat: R and the legacy optimizer accept start >= end
+    if is_reversed_wetting_front(kind, &p) {
+        // Forward finite differences, as legacy did.
+        let eps = 1e-6;
+        let f0 = legacy_wetting_front(x, &p, ascending);
+        let mut g = vec![vec![0.0; p.len()]; x.len()];
+        for j in 0..p.len() {
+            let mut q = p.clone();
+            q[j] += eps;
+            let f1 = legacy_wetting_front(x, &q, ascending);
+            for i in 0..x.len() {
+                g[i][j] = (f1[i] - f0[i]) / eps;
+            }
+        }
+        return Ok(g);
     }
     if matches!(
         kind,
