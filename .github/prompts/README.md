@@ -6,7 +6,7 @@ This directory contains sequential implementation guides and specifications for 
 
 - **New agent?** Start with [`0.1.0/00-index.md`](0.1.0/00-index.md)
 - **Continuing work?** Check progress in `0.1.0/XX-Phase-N/PHASE_STATUS.md`
-- **Need agent instructions?** See `..agent-instructions.md`
+- **Need agent instructions?** See `../../AGENTS.md`
 
 ## Structure
 
@@ -35,7 +35,7 @@ Currently only 0.1.0 is active. Future versions (0.2.0, etc.) will have their ow
 
 ## Related Resources
 
-- **Agent Instructions**: `../agent-instructions.md`
+- **Agent Instructions**: `../../AGENTS.md`
 - **Technical Documentation**: `../docs/`
 - **Archive**: `../archived/`
 

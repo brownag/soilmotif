@@ -4,7 +4,7 @@ This directory contains AI agent instructions, developer documentation, and impl
 
 ## Quick Navigation
 
-- **[agent-instructions.md](agent-instructions.md)** - Start here if you're an AI agent
+- **[AGENTS.md](../AGENTS.md)** - Start here if you're an AI agent
 - **[docs/](docs/)** - Developer reference documentation
 - **[prompts/](prompts/)** - Sequential implementation guides for agents
 - **[archived/](archived/)** - Historical documentation and session summaries
@@ -12,7 +12,7 @@ This directory contains AI agent instructions, developer documentation, and impl
 
 ## For AI Agents
 
-1. Read [agent-instructions.md](agent-instructions.md) first
+1. Read [AGENTS.md](../AGENTS.md) first
 2. Check [prompts/0.1.0/](prompts/0.1.0/) for implementation tasks
 3. Use [docs/](docs/) for technical reference
 4. Create temporary files in [working/](working/) (not committed)

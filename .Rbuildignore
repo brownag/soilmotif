@@ -18,3 +18,4 @@
 ^src/Makefile$
 ^src/Makevars$
 ^src/Makevars\.win$
+^AGENTS\.md$

@@ -120,9 +120,9 @@ See `/archived/` for:
 - Completed phase documentation
 - Historical lessons and decisions
 
-### Agent Instructions
-See `/agent-instructions.md` for:
-- Critical rules (no Unicode, no commits, no pushes)
+### Agent Instructions (AGENTS.md)
+See `AGENTS.md` at the repository root for:
+- Critical rules (ASCII only, local commits only, no remote actions)
 - Architecture overview
 - Common commands
 - Phase 3 preparation checklist
