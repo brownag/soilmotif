@@ -49,7 +49,7 @@ test_that("tidy.soilmotif_optimization works", {
 
   # Check structure
   expect_s3_class(tidy_result, "data.frame")
-  expect_named(tidy_result, c("term", "estimate", "std.error", "statistic", "p.value"))
+  expect_named(tidy_result, c("term", "estimate", "std.error", "statistic", "p.value", "uncertainty_method"))
   expect_equal(nrow(tidy_result), 2)  # Two parameters
 
   # Check content
@@ -68,7 +68,7 @@ test_that("glance.soilmotif_optimization works", {
 
   # Check structure
   expect_s3_class(glance_result, "data.frame")
-  expect_named(glance_result, c("rmse", "r.squared", "nobs", "npar", "aic"))
+  expect_named(glance_result, c("rmse", "r.squared", "nobs", "npar", "aic", "cov_condition_number", "cov_determinant", "uncertainty_method"))
   expect_equal(nrow(glance_result), 1)
 
   # Check content
