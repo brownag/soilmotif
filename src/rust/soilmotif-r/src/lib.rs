@@ -6,9 +6,11 @@
 //! - `objective`: RMSE and SSQ calculations
 //! - `shape_functions`: shape evaluation
 //! - `optimizer`: single-profile fitting
-//! - `batch`: batch processing with optional rayon parallelization
+//! - `batch`: sequential batch processing
 //! - `uncertainty`, `horizons`: bootstrap and boundary detection
 //! - `mpspline`: CSR spline and stock bindings
+
+#![warn(dead_code)]
 
 pub mod batch;
 pub mod horizons;

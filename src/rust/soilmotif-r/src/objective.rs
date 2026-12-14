@@ -22,20 +22,8 @@
 /// assert!((rmse - 0.1265).abs() < 0.0001);
 /// ```
 pub fn rmse(observed: &[f64], predicted: &[f64]) -> f64 {
-    assert_eq!(
-        observed.len(),
-        predicted.len(),
-        "observed and predicted must have same length"
-    );
-
-    let n = observed.len() as f64;
-    let sse: f64 = observed
-        .iter()
-        .zip(predicted.iter())
-        .map(|(&o, &p)| (o - p).powi(2))
-        .sum();
-
-    (sse / n).sqrt()
+    let total_sq = sse(observed, predicted);
+    (total_sq / observed.len() as f64).sqrt()
 }
 
 /// Compute Sum of Squared Errors
@@ -90,21 +78,9 @@ pub fn sse(observed: &[f64], predicted: &[f64]) -> f64 {
 /// assert!((r2 - 1.0).abs() < 1e-10);
 /// ```
 pub fn r_squared(observed: &[f64], predicted: &[f64]) -> f64 {
-    assert_eq!(
-        observed.len(),
-        predicted.len(),
-        "observed and predicted must have same length"
-    );
-
+    let ss_res = sse(observed, predicted);
     let mean_obs: f64 = observed.iter().sum::<f64>() / observed.len() as f64;
-
     let ss_tot: f64 = observed.iter().map(|&o| (o - mean_obs).powi(2)).sum();
-
-    let ss_res: f64 = observed
-        .iter()
-        .zip(predicted.iter())
-        .map(|(&o, &p)| (o - p).powi(2))
-        .sum();
 
     if ss_tot.abs() < f64::EPSILON {
         0.0

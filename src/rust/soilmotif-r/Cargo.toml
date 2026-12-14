@@ -12,11 +12,9 @@ doctest = false
 soilmotif-core = { path = "../soilmotif-core" }
 savvy = { version = "0.11", optional = true }
 ndarray = "0.16"
-nalgebra = "0.33"
-argmin = { version = "0.9", features = ["serde"] }
-argmin-math = "0.3"
+argmin = { version = "0.9", default-features = false }
+argmin-math = { version = "0.3", default-features = false, features = ["vec"] }
 rayon = "1.8"
-serde = { version = "1.0", features = ["derive"] }
 rand = "0.9"
 rand_pcg = "0.9"
 

@@ -197,97 +197,6 @@ fn run_gradient(
         .collect())
 }
 
-fn eval_or_panic(kind: ShapeKind, x: &[f64], params: &[f64], ascending: bool) -> Vec<f64> {
-    run_eval(kind, x, params, ascending).unwrap_or_else(|e| panic!("{}", e))
-}
-
-/// Uniform shape: constant `params[0]` (level in `[0, 1]`) at every depth.
-pub fn uniform(x: &[f64], params: &[f64]) -> Vec<f64> {
-    assert!(!params.is_empty(), "uniform requires at least 1 parameter");
-    eval_or_panic(ShapeKind::Uniform, x, params, true)
-}
-
-/// Gradational shape: linear ramp over `[start_depth, end_depth]`.
-pub fn gradational(x: &[f64], params: &[f64], ascending: bool) -> Vec<f64> {
-    assert!(params.len() >= 2, "gradational requires 2 parameters");
-    eval_or_panic(ShapeKind::Gradational, x, params, ascending)
-}
-
-/// Exponential shape `[C0, k]`, min-max normalized.
-pub fn exponential(x: &[f64], params: &[f64], ascending: bool) -> Vec<f64> {
-    assert!(params.len() >= 2, "exponential requires 2 parameters");
-    eval_or_panic(ShapeKind::Exponential, x, params, ascending)
-}
-
-/// Wetting front shape `[start_depth, end_depth]`: piecewise-quadratic S-curve.
-pub fn wetting_front(x: &[f64], params: &[f64], ascending: bool) -> Vec<f64> {
-    assert!(params.len() >= 2, "wetting_front requires 2 parameters");
-    eval_or_panic(ShapeKind::WettingFront, x, params, ascending)
-}
-
-/// Abrupt shape `[depth_transition, width?]`: hard step or logistic transition.
-pub fn abrupt(x: &[f64], params: &[f64], ascending: bool) -> Vec<f64> {
-    assert!(!params.is_empty(), "abrupt requires at least 1 parameter");
-    eval_or_panic(ShapeKind::Abrupt, x, params, ascending)
-}
-
-/// Peak shape `[depth_max, width]`: normalized Gaussian bump.
-pub fn peak(x: &[f64], params: &[f64], ascending: bool) -> Vec<f64> {
-    assert!(params.len() >= 2, "peak requires 2 parameters");
-    eval_or_panic(ShapeKind::Peak, x, params, ascending)
-}
-
-/// MiniMax shape `[depth_min, width_min, depth_max, width_max]`.
-pub fn minimax(x: &[f64], params: &[f64], ascending: bool) -> Vec<f64> {
-    assert!(params.len() >= 4, "minimax requires 4 parameters");
-    eval_or_panic(ShapeKind::Minimax, x, params, ascending)
-}
-
-/// Monotone cubic spline (Fritsch-Carlson) through flattened
-/// `[depth1, val1, depth2, val2, ...]` control points.
-pub fn monotone_cubic_spline(x: &[f64], control_points: &[f64]) -> Result<Vec<f64>, String> {
-    check_spline_points(control_points)?;
-    run_eval(ShapeKind::MonotoneCubicSpline, x, control_points, true)
-}
-
-/// Restricted (natural) cubic spline with linear extrapolation through
-/// flattened `[depth1, val1, depth2, val2, ...]` control points.
-pub fn restricted_cubic_spline(x: &[f64], control_points: &[f64]) -> Result<Vec<f64>, String> {
-    check_spline_points(control_points)?;
-    run_eval(ShapeKind::RestrictedCubicSpline, x, control_points, true)
-}
-
-/// Depth derivative of the monotone cubic spline (n x 1).
-pub fn monotone_cubic_spline_gradient(
-    x: &[f64],
-    control_points: &[f64],
-) -> Result<Vec<Vec<f64>>, String> {
-    run_gradient(ShapeKind::MonotoneCubicSpline, x, control_points, true)
-}
-
-/// Depth derivative of the restricted cubic spline (n x 1).
-pub fn restricted_cubic_spline_gradient(
-    x: &[f64],
-    control_points: &[f64],
-) -> Result<Vec<Vec<f64>>, String> {
-    run_gradient(ShapeKind::RestrictedCubicSpline, x, control_points, true)
-}
-
-/// Gradient of the uniform shape: constant 1 in a single column.
-pub fn uniform_gradient(x: &[f64], params: &[f64]) -> Vec<Vec<f64>> {
-    run_gradient(ShapeKind::Uniform, x, params, true).unwrap_or_else(|e| panic!("{}", e))
-}
-
-/// Parameter gradient of the gradational shape (n x 2).
-pub fn gradational_gradient(x: &[f64], params: &[f64], ascending: bool) -> Vec<Vec<f64>> {
-    run_gradient(ShapeKind::Gradational, x, params, ascending).unwrap_or_else(|e| panic!("{}", e))
-}
-
-/// Parameter gradient of the wetting front shape (n x 2).
-pub fn wetting_front_gradient(x: &[f64], params: &[f64], ascending: bool) -> Vec<Vec<f64>> {
-    run_gradient(ShapeKind::WettingFront, x, params, ascending).unwrap_or_else(|e| panic!("{}", e))
-}
-
 /// Dispatch to shape gradient by name.
 ///
 /// Returns `[depth][column]`. For curve families the columns are the
@@ -356,7 +265,7 @@ mod tests {
     fn test_uniform() {
         let x = vec![1.0, 50.0, 100.0, 200.0];
         let params = vec![0.5];
-        let result = uniform(&x, &params);
+        let result = eval_shape("uniform", &x, &params, true).unwrap();
         assert_eq!(result.len(), 4);
         assert!(result.iter().all(|&v| (v - 0.5).abs() < 1e-10));
     }
@@ -365,7 +274,7 @@ mod tests {
     fn test_gradational_ascending() {
         let x = vec![1.0, 100.0, 200.0];
         let params = vec![50.0, 150.0];
-        let result = gradational(&x, &params, true);
+        let result = eval_shape("gradational", &x, &params, true).unwrap();
         assert_eq!(result.len(), 3);
         assert!(result[0] < result[1]);
         assert!(result[1] < result[2]);
@@ -375,7 +284,7 @@ mod tests {
     fn test_gradational_descending() {
         let x = vec![1.0, 100.0, 200.0];
         let params = vec![50.0, 150.0];
-        let result = gradational(&x, &params, false);
+        let result = eval_shape("gradational", &x, &params, false).unwrap();
         assert_eq!(result.len(), 3);
         assert!(result[0] > result[1]);
         assert!(result[1] > result[2]);
@@ -385,7 +294,7 @@ mod tests {
     fn test_wetting_front_sigmoid() {
         let x = vec![1.0, 100.0, 200.0];
         let params = vec![50.0, 150.0];
-        let result = wetting_front(&x, &params, true);
+        let result = eval_shape("wetting_front", &x, &params, true).unwrap();
         assert_eq!(result.len(), 3);
         assert!(result[0] < result[1]); // increases through transition
         assert!(result[1] < result[2]);
@@ -395,7 +304,7 @@ mod tests {
     fn test_abrupt_hard_step() {
         let x = vec![1.0, 50.0, 100.0];
         let params = vec![75.0, 0.0]; // width = 0 -> hard step
-        let result = abrupt(&x, &params, true);
+        let result = eval_shape("abrupt", &x, &params, true).unwrap();
         assert_eq!(result[0], 0.0);
         assert_eq!(result[2], 1.0);
     }
@@ -404,7 +313,7 @@ mod tests {
     fn test_peak_bell_curve() {
         let x = vec![1.0, 100.0, 200.0];
         let params = vec![100.0, 30.0];
-        let result = peak(&x, &params, true);
+        let result = eval_shape("peak", &x, &params, true).unwrap();
         assert_eq!(result.len(), 3);
         assert!(result[1] > result[0]); // peak at x_peak
         assert!(result[1] > result[2]);
@@ -414,7 +323,7 @@ mod tests {
     fn test_minimax_two_peaks() {
         let x = vec![1.0, 50.0, 100.0, 150.0, 200.0];
         let params = vec![40.0, 15.0, 160.0, 15.0];
-        let result = minimax(&x, &params, true);
+        let result = eval_shape("minimax", &x, &params, true).unwrap();
         assert_eq!(result.len(), 5);
         // Result should be bimodal
         assert!(result.iter().all(|&v| v >= 0.0 && v <= 1.0));
@@ -442,7 +351,7 @@ mod tests {
     fn test_exponential() {
         let x = vec![1.0, 50.0, 100.0];
         let params = vec![1.0, 0.05];
-        let result = exponential(&x, &params, true);
+        let result = eval_shape("exponential", &x, &params, true).unwrap();
         assert_eq!(result.len(), 3);
         // Exponential decay should be descending initially then level off
         assert!(result.iter().all(|&v| v >= 0.0 && v <= 1.0));
@@ -452,7 +361,7 @@ mod tests {
     fn test_uniform_gradient() {
         let x = vec![1.0, 50.0, 100.0];
         let params = vec![0.5];
-        let grad = uniform_gradient(&x, &params);
+        let grad = eval_shape_gradient("uniform", &x, &params, true).unwrap();
         assert_eq!(grad.len(), 3);
         assert!(grad
             .iter()
@@ -463,7 +372,7 @@ mod tests {
     fn test_gradational_gradient() {
         let x = vec![50.0, 100.0, 150.0];
         let params = vec![50.0, 150.0];
-        let grad = gradational_gradient(&x, &params, true);
+        let grad = eval_shape_gradient("gradational", &x, &params, true).unwrap();
         assert_eq!(grad.len(), 3);
         // Each gradient should have 2 components (df/dstart, df/dend)
         assert!(grad.iter().all(|g| g.len() == 2));

@@ -2,7 +2,6 @@
 // Phase 3g: Mahalanobis distance boundary detection
 // Phase 3h: Fuzzy k-means classification
 
-use nalgebra as na;
 use ndarray::{Array1, Array2};
 use rayon::prelude::*;
 
@@ -15,42 +14,94 @@ use rayon::prelude::*;
 ///
 /// # Returns
 /// Mahalanobis distance between x and y
-fn mahalanobis_distance(
-    x: &na::DVector<f64>,
-    y: &na::DVector<f64>,
-    cov_inv: &na::DMatrix<f64>,
-) -> f64 {
+fn mahalanobis_distance(x: &Array1<f64>, y: &Array1<f64>, cov_inv: &Array2<f64>) -> f64 {
     let diff = y - x;
-    let mahal_sq = diff.transpose() * cov_inv * &diff;
-    mahal_sq[(0, 0)].sqrt()
+    diff.dot(&cov_inv.dot(&diff)).sqrt()
 }
 
 /// Compute mean of matrix rows
-fn compute_mean(data: &na::DMatrix<f64>) -> na::DVector<f64> {
+fn compute_mean(data: &Array2<f64>) -> Array1<f64> {
     let n = data.nrows() as f64;
-    data.row_sum().transpose().column(0).clone_owned() / n
+    data.sum_axis(ndarray::Axis(0)) / n
 }
 
 /// Compute covariance matrix from data matrix
-fn compute_covariance(data: &na::DMatrix<f64>) -> Option<na::DMatrix<f64>> {
+fn compute_covariance(data: &Array2<f64>) -> Option<Array2<f64>> {
     let n = data.nrows();
     if n < 2 {
         return None;
     }
 
+    let p = data.ncols();
     let mean = compute_mean(data);
-    let centered = data
-        .row_iter()
-        .map(|row| row.transpose() - &mean)
-        .collect::<Vec<_>>();
-
-    let mut cov = na::DMatrix::zeros(data.ncols(), data.ncols());
-    for centered_row in &centered {
-        cov += centered_row * centered_row.transpose();
+    let mut cov = Array2::zeros((p, p));
+    for row in data.rows() {
+        let centered = &row - &mean;
+        for a in 0..p {
+            for b in 0..p {
+                cov[[a, b]] += centered[a] * centered[b];
+            }
+        }
     }
 
     cov /= (n - 1) as f64;
     Some(cov)
+}
+
+/// Invert a square matrix using Gaussian elimination with partial pivoting
+fn invert_matrix(matrix: &Array2<f64>) -> Option<Array2<f64>> {
+    let n = matrix.nrows();
+    if n == 0 || matrix.ncols() != n {
+        return None;
+    }
+
+    let mut aug = vec![vec![0.0; 2 * n]; n];
+    for i in 0..n {
+        for j in 0..n {
+            aug[i][j] = matrix[[i, j]];
+        }
+        aug[i][n + i] = 1.0;
+    }
+
+    for col in 0..n {
+        let mut max_row = col;
+        let mut max_val = aug[col][col].abs();
+        for (row, rdata) in aug.iter().enumerate().skip(col + 1) {
+            let val = rdata[col].abs();
+            if val > max_val {
+                max_val = val;
+                max_row = row;
+            }
+        }
+
+        if !max_val.is_finite() || max_val < 1e-12 {
+            return None;
+        }
+
+        aug.swap(col, max_row);
+
+        let pivot = aug[col][col];
+        for j in 0..(2 * n) {
+            aug[col][j] /= pivot;
+        }
+
+        for row in 0..n {
+            if row != col {
+                let factor = aug[row][col];
+                for j in 0..(2 * n) {
+                    aug[row][j] -= factor * aug[col][j];
+                }
+            }
+        }
+    }
+
+    let mut inv = Array2::zeros((n, n));
+    for i in 0..n {
+        for j in 0..n {
+            inv[[i, j]] = aug[i][n + j];
+        }
+    }
+    Some(inv)
 }
 
 /// Detect horizon boundaries using split-window Mahalanobis distance
@@ -105,7 +156,7 @@ pub fn mahalanobis_boundary_detection(
             let pooled_cov = (&before_cov + &after_cov) / 2.0;
 
             // Invert covariance matrix
-            let cov_inv = pooled_cov.clone().try_inverse()?;
+            let cov_inv = invert_matrix(&pooled_cov)?;
 
             // Compute Mahalanobis distance
             let dist = mahalanobis_distance(&before_center, &after_center, &cov_inv);
@@ -122,19 +173,18 @@ pub fn mahalanobis_boundary_detection(
     distances
 }
 
-/// Extract specified rows from Array2 and convert to DMatrix
-fn extract_rows(arr: &Array2<f64>, indices: &[usize]) -> na::DMatrix<f64> {
+/// Extract specified rows from Array2
+fn extract_rows(arr: &Array2<f64>, indices: &[usize]) -> Array2<f64> {
     let n_rows = indices.len();
     let n_cols = arr.ncols();
 
-    let mut data = Vec::with_capacity(n_rows * n_cols);
-    for &i in indices {
+    let mut out = Array2::zeros((n_rows, n_cols));
+    for (r, &i) in indices.iter().enumerate() {
         for j in 0..n_cols {
-            data.push(arr[[i, j]]);
+            out[[r, j]] = arr[[i, j]];
         }
     }
-
-    na::DMatrix::from_row_slice(n_rows, n_cols, &data)
+    out
 }
 
 /// Fuzzy k-means clustering for horizon classification
@@ -311,13 +361,13 @@ pub fn compute_entropy(memberships: &Array2<f64>) -> Array1<f64> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use ndarray::arr2;
+    use ndarray::{arr1, arr2};
 
     #[test]
     fn test_mahalanobis_distance() {
-        let x = na::DVector::from_vec(vec![0.0, 0.0]);
-        let y = na::DVector::from_vec(vec![1.0, 1.0]);
-        let cov_inv = na::DMatrix::identity(2, 2);
+        let x = arr1(&[0.0, 0.0]);
+        let y = arr1(&[1.0, 1.0]);
+        let cov_inv = Array2::eye(2);
 
         let dist = mahalanobis_distance(&x, &y, &cov_inv);
         assert!((dist - 1.414213).abs() < 0.001);
@@ -325,7 +375,7 @@ mod tests {
 
     #[test]
     fn test_compute_mean() {
-        let data = na::DMatrix::from_row_slice(3, 2, &[1.0, 2.0, 3.0, 4.0, 5.0, 6.0]);
+        let data = arr2(&[[1.0, 2.0], [3.0, 4.0], [5.0, 6.0]]);
         let mean = compute_mean(&data);
         assert_eq!(mean[0], 3.0);
         assert_eq!(mean[1], 4.0);
@@ -372,5 +422,44 @@ mod tests {
         assert!(entropy[0] < 0.1); // Low entropy (certain)
         assert!(entropy[1] > 0.9); // High entropy (uncertain)
         assert!(entropy[2] > 0.1 && entropy[2] < 0.9); // Moderate
+    }
+
+    #[test]
+    fn test_mahalanobis_boundary_detection() {
+        let elements = arr2(&[
+            [1.0, 10.0],
+            [1.2, 10.5],
+            [0.9, 9.8],
+            [1.1, 10.2],
+            [5.0, 2.0],
+            [5.3, 2.2],
+            [4.8, 1.9],
+            [5.1, 2.1],
+        ]);
+        let depths = Array1::from_vec(vec![0.0, 10.0, 20.0, 30.0, 40.0, 50.0, 60.0, 70.0]);
+        let d = mahalanobis_boundary_detection(&elements, &depths, 35.0);
+        let expected = [
+            f64::NAN,
+            f64::NAN,
+            1.643314856324689,
+            78.53125859205234,
+            80.53842025599195,
+            1.6353230489842794,
+            f64::NAN,
+            f64::NAN,
+        ];
+        for (got, want) in d.iter().zip(expected.iter()) {
+            if want.is_nan() {
+                assert!(got.is_nan(), "expected NaN, got {}", got);
+            } else {
+                assert!((got - want).abs() < 1e-12, "got {} vs want {}", got, want);
+            }
+        }
+    }
+
+    #[test]
+    fn test_invert_matrix_singular() {
+        let singular = arr2(&[[1.0, 2.0], [2.0, 4.0]]);
+        assert!(invert_matrix(&singular).is_none());
     }
 }

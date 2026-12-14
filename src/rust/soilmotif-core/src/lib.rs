@@ -24,6 +24,9 @@ pub enum ClampPolicy {
 /// Scalar spline fitting and evaluation.
 pub mod spline;
 
+/// Allocation-free CSR batch spline fitting, evaluation, and stock integration.
+pub mod csr;
+
 /// Scalar depth-to-mass and mass-to-depth coordinate mapping.
 pub mod mapping;
 

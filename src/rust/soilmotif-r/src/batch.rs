@@ -1,35 +1,12 @@
 //! Batch processing for multiple soil profiles
 //!
-//! Provides efficient batch optimization with optional parallelization via rayon.
-//! Sequential implementation is always available; parallel paths are optional.
-//!
-//! # Raster Grid Cell Use Cases
-//!
-//! For spatial data (e.g., raster stacks where each grid cell has depth-profile data):
-//! - Can optimize many independent profiles efficiently
-//! - rayon parallelization leverages multi-core for independent cells
-//! - Error collection supports spatial debugging (identify problematic cells)
-//!
 //! # Architecture
 //!
-//! Separate component functions allow flexible result composition:
-//! - `batch_optimize_sequential()` - core processing (always available)
-//! - `batch_optimize_parallel_rayon()` - parallel variant (optional, behind cfg)
-//! - Component accessors: params, rmse, converged, method per result
+//! - `batch_optimize_sequential()` - sequential batch optimization
 //! - `BatchResultBuilder` for convenient struct creation from components
 
 use crate::optimizer::optimize_with_fallback;
 use std::sync::Arc;
-
-/// Result of batch optimization for a single profile
-#[derive(Debug, Clone)]
-pub struct ProfileOptimResult {
-    pub profile_id: usize,
-    pub params: Option<Vec<f64>>,
-    pub final_rmse: f64,
-    pub converged: bool,
-    pub error: Option<String>,
-}
 
 /// Aggregated batch optimization results
 ///
@@ -52,15 +29,6 @@ impl BatchResult {
             .iter()
             .zip(self.errors.iter())
             .filter_map(|(id, err)| if err.is_none() { Some(*id) } else { None })
-            .collect()
-    }
-
-    /// Get failed profile IDs and their errors
-    pub fn failed_profiles(&self) -> Vec<(usize, String)> {
-        self.profile_ids
-            .iter()
-            .zip(self.errors.iter())
-            .filter_map(|(id, err)| err.as_ref().map(|e| (*id, e.clone())))
             .collect()
     }
 
@@ -198,123 +166,6 @@ pub fn batch_optimize_sequential(
     Ok(builder.build())
 }
 
-/// Parallel batch optimization using rayon
-///
-/// Processes profiles in parallel across available CPU cores.
-/// Requires `rayon-support` feature (default enabled).
-///
-/// # Arguments
-/// Same as `batch_optimize_sequential`
-///
-/// # Returns
-/// BatchResult with results in profile order
-#[cfg(feature = "rayon-support")]
-pub fn batch_optimize_parallel_rayon(
-    profiles: &[Vec<f64>],
-    initial_params_list: &[Vec<f64>],
-    x: &[f64],
-    shape_type: &str,
-    ascending: bool,
-    objective: Arc<dyn crate::optimizer::ObjectiveFunction>,
-) -> Result<BatchResult, String> {
-    use rayon::prelude::*;
-
-    if profiles.is_empty() {
-        return Err("profiles list is empty".to_string());
-    }
-
-    if initial_params_list.len() != profiles.len() {
-        return Err("profiles and initial_params_list length mismatch".to_string());
-    }
-
-    let x_arc = Arc::new(x.to_vec());
-    let shape_type_arc = Arc::new(shape_type.to_string());
-
-    // Parallel iterator over (profile, init_params) pairs
-    let results: Vec<ProfileOptimResult> = profiles
-        .par_iter()
-        .zip(initial_params_list.par_iter())
-        .enumerate()
-        .map(|(i, (profile, init_params))| {
-            match crate::optimizer::optimize_with_fallback(
-                profile,
-                &x_arc,
-                init_params,
-                &shape_type_arc,
-                ascending,
-                objective.clone(),
-            ) {
-                Ok(result) => ProfileOptimResult {
-                    profile_id: i,
-                    params: Some(result.params.clone()),
-                    final_rmse: result.final_cost,
-                    converged: result.converged,
-                    error: None,
-                },
-                Err(e) => {
-                    eprintln!("Profile {}: parallel optimization failed: {}", i, e);
-                    ProfileOptimResult {
-                        profile_id: i,
-                        params: None,
-                        final_rmse: f64::NAN,
-                        converged: false,
-                        error: Some(e),
-                    }
-                }
-            }
-        })
-        .collect();
-
-    // Reconstruct BatchResult from ProfileOptimResult, preserving order
-    let mut builder = BatchResultBuilder::new().method("Rayon Parallel");
-    for result in results {
-        if let Some(params) = result.params {
-            builder = builder.add_success(result.profile_id, params, result.final_rmse);
-        } else if let Some(error) = result.error {
-            builder = builder.add_failure(result.profile_id, error);
-        }
-    }
-
-    Ok(builder.build())
-}
-
-/// Dispatch to batch optimizer based on availability and feature flags
-///
-/// Priority: rayon parallel (if available) → sequential (fallback)
-pub fn batch_optimize(
-    profiles: &[Vec<f64>],
-    initial_params_list: &[Vec<f64>],
-    x: &[f64],
-    shape_type: &str,
-    ascending: bool,
-    objective: Arc<dyn crate::optimizer::ObjectiveFunction>,
-) -> Result<BatchResult, String> {
-    #[cfg(feature = "rayon-support")]
-    {
-        return batch_optimize_parallel_rayon(
-            profiles,
-            initial_params_list,
-            x,
-            shape_type,
-            ascending,
-            objective,
-        );
-    }
-
-    #[cfg(not(feature = "rayon-support"))]
-    {
-        batch_optimize_sequential(
-            profiles,
-            initial_params_list,
-            x,
-            shape_type,
-            ascending,
-            objective,
-            false,
-        )
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -399,7 +250,6 @@ mod tests {
         assert_eq!(result.profile_ids.len(), 3);
         assert_eq!(result.failed_count, 1);
         assert_eq!(result.successful_ids().len(), 2);
-        assert_eq!(result.failed_profiles().len(), 1);
     }
 
     #[test]
