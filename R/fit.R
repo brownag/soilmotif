@@ -46,6 +46,9 @@ sm_optim_ssq <- function(observed, predicted, ...) {
 #' @param ylim numeric. Length 2 vector representing depth limits for evaluation.
 #' @param OPTFUN Objective function. Defaults to `sm_optim_rmse()`.
 #' @param as_function Return function that takes depth vector as input?
+#' @param scale_method character. Scaling method for mapping shape output to observed range:
+#'   \code{"proportional"} (default, preserves natural asymptotes on \code{[0, 1]}) or
+#'   \code{"anchored"} (normalizes evaluated shape to observed min/max).
 #' @return numeric vector or function when `as_function=TRUE`
 #' @export
 #' @rdname sm_motif
@@ -79,7 +82,10 @@ sm_optim_ssq <- function(observed, predicted, ...) {
 sm_motif <- function(observed, params,
                      FUN = sm_shape_sigmoid,
                      ..., depths = NULL, ylim = .DEFAULT_DEPTH_RANGE,
-                     as_function = FALSE) {
+                     as_function = FALSE,
+                     scale_method = c("proportional", "anchored")) {
+  scale_method <- match.arg(scale_method)
+
   # Use provided depths or construct default (uniform 1cm spacing)
   if (is.null(depths)) {
     depth_vector <- seq_along(observed)
@@ -92,14 +98,15 @@ sm_motif <- function(observed, params,
     depth_vector <- depths
   }
 
-  # Scale shape function output to data range while preserving natural asymptotes
-  # Shape functions output [0,1] range; this maps proportionally to observed range
-  # without forcing asymptotes to exact min/max
+  # Scale shape function output to data range:
+  # "proportional" preserves natural asymptotes on [0, 1];
+  # "anchored" normalizes evaluated shape output to observed min/max.
+  shape_range <- if (scale_method == "proportional") c(0, 1) else NULL
   .fun <- \(eval_depths) {
     shape_output <- FUN(eval_depths, params, ...)
-    .scaleprop(shape_output, 
+    .scaleprop(shape_output,
                xlim = c(min(observed), max(observed)),
-               shape_range = c(0, 1))  # Shape functions have natural [0,1] range
+               shape_range = shape_range)
   }
   if (as_function)
     return(.fun)
@@ -224,56 +231,6 @@ sm_create_soil_objective <- function(type, ...) {
   )
 }
 
-#' @export
-#' @rdname sm_motif
-#' @param use_rust logical. If TRUE, attempt to use high-performance Rust backend (if available). Defaults to FALSE.
-#' @param compare logical. If TRUE, run both R and Rust implementations and return comparison results. Defaults to FALSE.
-#' @param uncertainty_method character. Uncertainty method: "none" (default), "hessian", "fisher", "jackknife", "profile_likelihood" or "bootstrap".
-#' @param algorithm character. Optimization algorithm for Rust backend. Options: "nelder_mead", "lbfgs", "particle_swarm", "simulated_annealing", "newton_cg", or "auto" (automatically selects best algorithm). Defaults to "nelder_mead".
-#' @details
-#' sm_optim uses numerical optimization to find the best-fitting parameters for a given
-#' shape function. It employs Brent's method for single parameters and Nelder-Mead
-#' for multi-parameter optimization. Parameters are constrained to reasonable ranges
-#' (shape parameters typically in the range 0 to 1 for single parameters). For wetting_front motifs,
-#' parameters are automatically sorted after optimization.
-#' 
-#' When use_rust=TRUE, the function uses the Rust backend with custom optimization
-#' algorithms. The Rust implementation provides significant performance improvements
-#' while maintaining identical results to the R implementation.
-#' @importFrom stats optim quantile sd
-#' @seealso \code{\link{sm_motif}}, \code{\link{sm_shape_uniform}}, \code{\link{sm_shape_gradational}}, \code{\link{sm_shape_exponential}}, \code{\link{sm_shape_sigmoid}}, \code{\link{sm_shape_abrupt}}, \code{\link{sm_shape_peak}}, \code{\link{sm_shape_minimax}}
-sm_optim <- function(x, X, ...,
-                     FUN = sm_shape_sigmoid,
-                     OPTFUN = sm_optim_rmse) {
-  method <- if (length(X) == 1) "Brent" else "Nelder-Mead"
-  lower <- if (length(X) == 1) 0 else -Inf  # Shape parameters are in [0,1]
-  upper <- if (length(X) == 1) 1 else Inf
-
-  fit <- suppressWarnings(stats::optim(X, function(Y) OPTFUN(sm_motif(x, Y, FUN = FUN, ...), x),
-                      method = method, lower = lower, upper = upper))
-  
-  # Only sort for specific motif types where it makes sense
-  final_par <- fit$par
-  if (identical(FUN, sm_shape_wetting_front)) {
-    final_par <- sort(final_par)
-  }
-  
-  res <- sm_motif(x, final_par, FUN = FUN, ...)
-  optimization_result <- list(
-    fitted = res,
-    params = final_par,
-    observed = x,
-    depths = seq_along(x),
-    shape_family = deparse(substitute(FUN)),
-    objective = if (identical(OPTFUN, sm_optim_ssq)) "sse" else "rmse",
-    algorithm = "nelder_mead",
-    converged = fit$convergence == 0,
-    message = if (fit$convergence == 0) "Optimization completed successfully" else "Optimization may not have converged"
-  )
-  class(optimization_result) <- "soilmotif_optimization"
-  optimization_result
-}
-
 #' Suggest Initial Parameters for Motif Fitting
 #'
 #' Provides reasonable starting points for optimization based on data characteristics.
@@ -369,7 +326,10 @@ sm_recommend_optimizer <- function(n_params, n_obs = NULL, objective_type = "rms
 sm_optim_r_impl <- function(observed, params, ...,
                            FUN = sm_shape_sigmoid,
                            OPTFUN = sm_optim_rmse,
-                           depths = NULL) {
+                           depths = NULL,
+                           scale_method = c("proportional", "anchored")) {
+  scale_method <- match.arg(scale_method)
+
   # Use provided depths or construct default (uniform 1cm spacing)
   if (is.null(depths)) {
     depth_vector <- seq_along(observed)
@@ -386,7 +346,7 @@ sm_optim_r_impl <- function(observed, params, ...,
   lower <- if (length(params) == 1) 0 else -Inf  # Shape parameters are in [0,1]
   upper <- if (length(params) == 1) 1 else Inf
 
-  fit <- suppressWarnings(stats::optim(params, function(p) OPTFUN(sm_motif(observed, p, FUN = FUN, depths = depth_vector, ...), observed),
+  fit <- suppressWarnings(stats::optim(params, function(p) OPTFUN(sm_motif(observed, p, FUN = FUN, depths = depth_vector, scale_method = scale_method, ...), observed),
                       method = method, lower = lower, upper = upper))
 
   # Only sort for specific motif types where it makes sense
@@ -395,7 +355,7 @@ sm_optim_r_impl <- function(observed, params, ...,
     final_par <- sort(final_par)
   }
 
-  res <- sm_motif(observed, final_par, FUN = FUN, depths = depth_vector, ...)
+  res <- sm_motif(observed, final_par, FUN = FUN, depths = depth_vector, scale_method = scale_method, ...)
   optimization_result <- list(
     fitted = res,
     params = final_par,
@@ -411,11 +371,30 @@ sm_optim_r_impl <- function(observed, params, ...,
   optimization_result
 }
 
-# Replace sm_optim with dispatch wrapper that can route to Rust
+#' @export
+#' @rdname sm_motif
+#' @param use_rust logical. If TRUE, attempt to use high-performance Rust backend (if available). Defaults to FALSE.
+#' @param compare logical. If TRUE, run both R and Rust implementations and return comparison results. Defaults to FALSE.
+#' @param uncertainty_method character. Uncertainty method: "none" (default), "hessian", "fisher", "jackknife", "profile_likelihood" or "bootstrap".
+#' @param algorithm character. Optimization algorithm for Rust backend. Options: "nelder_mead", "lbfgs", "particle_swarm", "simulated_annealing", "newton_cg", or "auto" (automatically selects best algorithm). Defaults to "nelder_mead".
+#' @details
+#' sm_optim uses numerical optimization to find the best-fitting parameters for a given
+#' shape function. It employs Brent's method for single parameters and Nelder-Mead
+#' for multi-parameter optimization. Parameters are constrained to reasonable ranges
+#' (shape parameters typically in the range 0 to 1 for single parameters). For wetting_front motifs,
+#' parameters are automatically sorted after optimization.
+#'
+#' When use_rust=TRUE, the function uses the Rust backend with custom optimization
+#' algorithms. The Rust implementation provides significant performance improvements
+#' while maintaining identical results to the R implementation.
+#' @importFrom stats optim quantile sd
+#' @seealso \code{\link{sm_motif}}, \code{\link{sm_shape_uniform}}, \code{\link{sm_shape_gradational}}, \code{\link{sm_shape_exponential}}, \code{\link{sm_shape_sigmoid}}, \code{\link{sm_shape_abrupt}}, \code{\link{sm_shape_peak}}, \code{\link{sm_shape_minimax}}
 sm_optim <- function(observed, params, ..., FUN = sm_shape_sigmoid,
                      OPTFUN = sm_optim_rmse, use_rust = FALSE,
                      compare = FALSE, algorithm = "auto", depths = NULL,
-                     uncertainty_method = "none") {
+                     uncertainty_method = "none",
+                     scale_method = c("proportional", "anchored")) {
+  scale_method <- match.arg(scale_method)
   # algorithm can be:
   #   "auto" - auto-select based on problem characteristics (default)
   #   "nelder_mead" - Nelder-Mead simplex method (gradient-free)
@@ -438,14 +417,20 @@ sm_optim <- function(observed, params, ..., FUN = sm_shape_sigmoid,
 
   # If comparison mode requested, run both R and Rust and return comparison
   if (compare) {
+    if (scale_method == "anchored") {
+      stop("scale_method = 'anchored' is not supported with compare = TRUE")
+    }
     return(sm_compare_r_vs_rust(observed, params, FUN = FUN, OPTFUN = OPTFUN, depths = depth_vector, ...))
   }
 
   # If Rust requested, dispatch to Rust backend (with R fallback)
   if (use_rust) {
+    if (scale_method == "anchored") {
+      stop("scale_method = 'anchored' is not supported with use_rust = TRUE")
+    }
     if (!sm_rust_backend_available()) {
       warning("Rust backend not available; falling back to R")
-      return(sm_optim_r_impl(observed, params, ..., FUN = FUN, OPTFUN = OPTFUN, depths = depth_vector))
+      return(sm_optim_r_impl(observed, params, ..., FUN = FUN, OPTFUN = OPTFUN, depths = depth_vector, scale_method = scale_method))
     }
 
     # Determine objective type from OPTFUN
@@ -516,7 +501,7 @@ sm_optim <- function(observed, params, ..., FUN = sm_shape_sigmoid,
       }
 
       # Return result in proper object format
-      predicted <- sm_motif(observed, result, FUN = FUN, depths = depth_vector, ...)
+      predicted <- sm_motif(observed, result, FUN = FUN, depths = depth_vector, scale_method = scale_method, ...)
       optimization_result <- list(
         fitted = predicted,
         params = result,
@@ -538,11 +523,11 @@ sm_optim <- function(observed, params, ..., FUN = sm_shape_sigmoid,
 
     }, error = function(e) {
       warning("Rust optimization failed: ", e$message, "; falling back to R")
-      return(sm_optim_r_impl(observed, params, ..., FUN = FUN, OPTFUN = OPTFUN, depths = depth_vector))
+      return(sm_optim_r_impl(observed, params, ..., FUN = FUN, OPTFUN = OPTFUN, depths = depth_vector, scale_method = scale_method))
     })
   }
 
   # Use R implementation (default path)
-  sm_optim_r_impl(observed, params, ..., FUN = FUN, OPTFUN = OPTFUN, depths = depth_vector)
+  sm_optim_r_impl(observed, params, ..., FUN = FUN, OPTFUN = OPTFUN, depths = depth_vector, scale_method = scale_method)
 }
 

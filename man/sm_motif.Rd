@@ -12,7 +12,8 @@ sm_motif(
   ...,
   depths = NULL,
   ylim = .DEFAULT_DEPTH_RANGE,
-  as_function = FALSE
+  as_function = FALSE,
+  scale_method = c("proportional", "anchored")
 )
 
 sm_optim(
@@ -25,7 +26,8 @@ sm_optim(
   compare = FALSE,
   algorithm = "auto",
   depths = NULL,
-  uncertainty_method = "none"
+  uncertainty_method = "none",
+  scale_method = c("proportional", "anchored")
 )
 }
 \arguments{
@@ -43,6 +45,10 @@ Must have the same length as observed if provided.}
 \item{ylim}{numeric. Length 2 vector representing depth limits for evaluation.}
 
 \item{as_function}{Return function that takes depth vector as input?}
+
+\item{scale_method}{character. Scaling method for mapping shape output to observed range:
+\code{"proportional"} (default, preserves natural asymptotes on \code{[0, 1]}) or
+\code{"anchored"} (normalizes evaluated shape to observed min/max).}
 
 \item{OPTFUN}{Objective function. Defaults to \code{sm_optim_rmse()}.}
 
