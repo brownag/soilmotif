@@ -1,5 +1,9 @@
 # soilmotif 0.1.0 (Current Development)
 
+## Scaling methods and Rust backend cleanup
+* Added `scale_method = c("proportional", "anchored")` to `sm_motif()` and `sm_optim()` (preserving `"proportional"` as the default and mapping `"anchored"` to min/max shape normalization) and removed the duplicate `sm_optim()` definition in `R/fit.R`.
+* Trimmed the Rust backend (`soilmotif-r` synced from `soilmotif-rs`): moved CSR spline/stock kernels into `soilmotif-core`, routed legacy shape/objective evaluations through `soilmotif-core`, removed unreachable legacy code, and dropped `nalgebra`, `serde`, and `argmin` default features from vendored dependencies.
+
 ## Rust backend and equal-area splines
 * The Rust backend moved from extendr to savvy. The Rust code now comes from the `soilmotif-r` crate in soilmotif-rs, copied into `src/rust/` and vendored for offline CRAN builds (rustc >= 1.81). tokio and OpenBLAS are no longer required.
 * Added `sm_mpspline()`, `sm_mpspline_csr()` and `sm_stock()` for equal-area spline fitting (unweighted or mass-weighted) and stock integration; unweighted 1 cm estimates match mpspline2 within 1e-4 relative.
