@@ -20,7 +20,6 @@ use argmin::solver::particleswarm::ParticleSwarm;
 use argmin::solver::quasinewton::LBFGS;
 use argmin::solver::simulatedannealing::{SATempFunc, SimulatedAnnealing};
 use rand::Rng;
-use std::f64;
 use std::sync::Arc;
 
 // Implement required math traits for Vec<f64> to work with argmin solvers

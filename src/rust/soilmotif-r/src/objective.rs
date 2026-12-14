@@ -3,8 +3,6 @@
 //! These compute fit quality metrics between observed and predicted data.
 //! Used by the optimizer to evaluate motif fit quality.
 
-use std::f64;
-
 /// Compute Root Mean Squared Error
 ///
 /// Measures average magnitude of prediction errors. Lower RMSE indicates better fit.
