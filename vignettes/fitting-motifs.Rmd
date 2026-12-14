@@ -73,26 +73,26 @@ gradational_fit <- sm_optim(clay_profile, c(15, 50), FUN = sm_shape_gradational)
 plot(clay_profile, depths, ylim = c(200, 1), type = "l", lwd = 2,
      xlab = "Clay Content (%)", ylab = "Depth (cm)",
      main = "Individual Motif Fits")
-lines(sigmoid_fit, depths, col = "blue", lty = 2, lwd = 2)
-lines(peak_fit, depths, col = "red", lty = 3, lwd = 2)
-lines(gradational_fit, depths, col = "green", lty = 4, lwd = 2)
+lines(sigmoid_fit$fitted, depths, col = "blue", lty = 2, lwd = 2)
+lines(peak_fit$fitted, depths, col = "red", lty = 3, lwd = 2)
+lines(gradational_fit$fitted, depths, col = "green", lty = 4, lwd = 2)
 legend("bottomright", 
        c("Observed", "Wetting Front", "Peak", "Gradational"),
        lty = c(1, 2, 3, 4), col = c("black", "blue", "red", "green"), lwd = 2)
 
 # Show fitted parameters
-cat("Wetting Front (Sigmoid) params:", attr(sigmoid_fit, 'par'), "\n")
-cat("Peak params:", attr(peak_fit, 'par'), "\n")
-cat("Gradational params:", attr(gradational_fit, 'par'), "\n")
+cat("Wetting Front (Sigmoid) params:", sigmoid_fit$params, "\n")
+cat("Peak params:", peak_fit$params, "\n")
+cat("Gradational params:", gradational_fit$params, "\n")
 ```
 
 # Automated Model Selection
 
-The `fit_motif_auto()` function automatically fits all motif types and ranks them by goodness-of-fit criteria.
+The `sm_fit_motif_auto()` function automatically fits all motif types and ranks them by goodness-of-fit criteria.
 
 ```{r auto_selection}
 # Automated model selection
-results <- fit_motif_auto(clay_profile, criterion = "AIC")
+results <- sm_fit_motif_auto(clay_profile, criterion = "AIC")
 ```
 
 # Uncertainty Quantification via Bootstrap
@@ -204,7 +204,7 @@ cat(sprintf("Sieve            |   %.4f   |   %.4f   | %.4f   | Accounts for AR(1
 
 # Calculate empirical AR(1) from residuals
 fit_syn <- sm_optim(synthetic_obs, c(40, 100), FUN = sm_shape_sigmoid)
-residuals_syn <- synthetic_obs - fit_syn
+residuals_syn <- synthetic_obs - fit_syn$fitted
 mean_res <- mean(residuals_syn)
 centered <- residuals_syn - mean_res
 gamma0 <- sum(centered^2) / length(residuals_syn)
@@ -223,7 +223,7 @@ cat("\nDifference in Parameter 1 SD (Sieve - Parametric):",
     "(positive means sieve estimates larger uncertainty)\n")
 ```
 
-**Interpretation**: When residual autocorrelation exists (AR(1) ≠ 0), the sieve bootstrap typically produces wider confidence intervals than parametric bootstrap, because it accounts for the dependency structure in the residuals. The parametric bootstrap may underestimate uncertainty when it ignores autocorrelation.
+**Interpretation**: When residual autocorrelation exists (AR(1) != 0), the sieve bootstrap typically produces wider confidence intervals than parametric bootstrap, because it accounts for the dependency structure in the residuals. The parametric bootstrap may underestimate uncertainty when it ignores autocorrelation.
 
 # Interpreting Results
 
@@ -238,7 +238,7 @@ Different criteria emphasize different aspects of model performance:
 print(results$stats)
 
 # Best model parameters
-best_params <- attr(results$fits[[results$best]], 'par')
+best_params <- results$fits[[results$best]]$params
 cat("Best model:", results$best, "\n")
 cat("Parameters:", paste(best_params, collapse = ", "), "\n")
 ```
@@ -261,7 +261,7 @@ all_profiles <- sm_prepare(multi_data, property = "clay", method = "step")
 
 # Fit motifs for each profile
 results_list <- lapply(all_profiles$clay, function(profile) {
-  fit_motif_auto(profile, criterion = "AIC")
+  sm_fit_motif_auto(profile, criterion = "AIC")
 })
 
 # Show results for each profile
