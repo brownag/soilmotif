@@ -32,13 +32,13 @@ and rock fragment fraction; needed for \code{"mass_weighted"} and \code{\link[=s
 \value{
 A list of class \code{sm_mpspline} with \code{est_icm} (fitted mean per
 horizon), \code{est_1cm} (1 cm values, \code{UD = k}, \code{LD = k + 1}, the spline
-value at depth \code{k}, rows with \code{UD < max(d)} as {mpspline2}), \code{est_dcm}
+value at depth \code{k}, rows with \code{UD < max(d)} as \pkg{mpspline2}), \code{est_dcm}
 (mean of \code{est_1cm} with \code{UD} in each interval of \code{d}) and \code{fit}.
 }
 \description{
 Fits an equal-area quadratic spline to each profile with the Rust core and
-returns {mpspline2}-style tables. Horizons with a missing value are dropped
-before fitting (with a message), as {mpspline2} does.
+returns \pkg{mpspline2}-style tables. Horizons with a missing value are dropped
+before fitting (with a message), as \pkg{mpspline2} does.
 }
 \examples{
 x <- data.frame(

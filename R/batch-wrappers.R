@@ -227,7 +227,7 @@ print.batch_result <- function(x, ...) {
 
   if (x$failed_count > 0) {
     cat("\nFailed profiles:\n")
-    failed_df <- batch_get_failed(x)
+    failed_df <- sm_batch_get_failed(x)
     print(failed_df, row.names = FALSE)
   } else {
     cat("\nAll profiles converged successfully.\n")

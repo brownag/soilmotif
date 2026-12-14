@@ -72,7 +72,7 @@
 #' @examples
 #' # Synthetic peak profile
 #' x <- sm_motif(1:200, c(100, 30), FUN = sm_shape_peak)
-#' result <- fit_motif_auto(x, criterion = "AIC")
+#' result <- sm_fit_motif_auto(x, criterion = "AIC")
 #' print(result)
 #' plot(result)
 sm_fit_motif_auto <- function(x,

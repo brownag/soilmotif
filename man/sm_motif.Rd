@@ -51,6 +51,8 @@ Must have the same length as observed if provided.}
 \item{compare}{logical. If TRUE, run both R and Rust implementations and return comparison results. Defaults to FALSE.}
 
 \item{algorithm}{character. Optimization algorithm for Rust backend. Options: "nelder_mead", "lbfgs", "particle_swarm", "simulated_annealing", "newton_cg", or "auto" (automatically selects best algorithm). Defaults to "nelder_mead".}
+
+\item{uncertainty_method}{character. Uncertainty method: "none" (default), "hessian", "fisher", "jackknife", "profile_likelihood" or "bootstrap".}
 }
 \value{
 numeric vector or function when \code{as_function=TRUE}
@@ -94,7 +96,7 @@ clay_spline <- inverse.rle(structure(list(lengths = c(19, 8, 5, 3, 1, 2, 1,
 plot(rep(c(0, 50), 100), 1:200, ylim = c(200, 0), type = "n")
 points(clay_spline, 1:200, pch = "+")
 lines(sm_motif(clay_spline, c(40, 60)), 1:200, col = "red", lty = 2)
-lines(sm_optim(clay_spline, c(40,60)), 1:200, col = "blue")
+lines(sm_optim(clay_spline, c(40,60))$fitted, 1:200, col = "blue")
 legend("bottomleft", c("Input", "Initial", "Optimized"),
        pch = c("+", NA, NA),
        lty = c(NA, 2, 1),

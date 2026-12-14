@@ -80,8 +80,8 @@ sm_mpspline_csr <- function(top, bottom, value, group_offsets, lambda = 0.1,
 #' Mass-preserving equal-area spline of soil profiles
 #'
 #' Fits an equal-area quadratic spline to each profile with the Rust core and
-#' returns {mpspline2}-style tables. Horizons with a missing value are dropped
-#' before fitting (with a message), as {mpspline2} does.
+#' returns \pkg{mpspline2}-style tables. Horizons with a missing value are dropped
+#' before fitting (with a message), as \pkg{mpspline2} does.
 #'
 #' @param x A data.frame with columns `id`, `top`, `bottom` and `var`, or an
 #'   `aqp::SoilProfileCollection`.
@@ -92,7 +92,7 @@ sm_mpspline_csr <- function(top, bottom, value, group_offsets, lambda = 0.1,
 #'   and rock fragment fraction; needed for `"mass_weighted"` and [sm_stock()].
 #' @return A list of class `sm_mpspline` with `est_icm` (fitted mean per
 #'   horizon), `est_1cm` (1 cm values, `UD = k`, `LD = k + 1`, the spline
-#'   value at depth `k`, rows with `UD < max(d)` as {mpspline2}), `est_dcm`
+#'   value at depth `k`, rows with `UD < max(d)` as \pkg{mpspline2}), `est_dcm`
 #'   (mean of `est_1cm` with `UD` in each interval of `d`) and `fit`.
 #' @examples
 #' x <- data.frame(

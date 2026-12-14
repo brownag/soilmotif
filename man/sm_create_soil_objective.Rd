@@ -20,17 +20,18 @@ These objectives extend the basic RMSE/SSE/MAE with domain knowledge.
 }
 \examples{
 # Weighted RMSE emphasizing clay accumulation zone
-clay_objective <- create_soil_objective("weighted_rmse", target_depth = 100, weight_factor = 2.0)
+clay_objective <- sm_create_soil_objective("weighted_rmse", target_depth = 100, weight_factor = 2.0)
 
 # Ordinal error for argillic horizon (prefer underestimation)
-ordinal_obj <- create_soil_objective("ordinal", underpredict_penalty = 1.5, overpredict_penalty = 1.0)
+ordinal_obj <- sm_create_soil_objective("ordinal", underpredict_penalty = 1.5,
+                                         overpredict_penalty = 1.0)
 
 # Bounded error for pH (3-10 range)
-ph_objective <- create_soil_objective("bounded", obs_min = 3, obs_max = 10, penalty_factor = 100)
+ph_objective <- sm_create_soil_objective("bounded", obs_min = 3, obs_max = 10, penalty_factor = 100)
 
 # Huber loss for robust fitting with outliers
-robust_obj <- create_soil_objective("huber", delta = 1.35)
+robust_obj <- sm_create_soil_objective("huber", delta = 1.35)
 
 # Quantile regression for conservative estimates
-conservative_obj <- create_soil_objective("quantile", quantile = 0.9)
+conservative_obj <- sm_create_soil_objective("quantile", quantile = 0.9)
 }

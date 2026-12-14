@@ -71,7 +71,7 @@ sm_optim_ssq <- function(observed, predicted, ...) {
 #' plot(rep(c(0, 50), 100), 1:200, ylim = c(200, 0), type = "n")
 #' points(clay_spline, 1:200, pch = "+")
 #' lines(sm_motif(clay_spline, c(40, 60)), 1:200, col = "red", lty = 2)
-#' lines(sm_optim(clay_spline, c(40,60)), 1:200, col = "blue")
+#' lines(sm_optim(clay_spline, c(40,60))$fitted, 1:200, col = "blue")
 #' legend("bottomleft", c("Input", "Initial", "Optimized"),
 #'        pch = c("+", NA, NA),
 #'        lty = c(NA, 2, 1),
@@ -117,19 +117,20 @@ sm_motif <- function(observed, params,
 #' @export
 #' @examples
 #' # Weighted RMSE emphasizing clay accumulation zone
-#' clay_objective <- create_soil_objective("weighted_rmse", target_depth = 100, weight_factor = 2.0)
+#' clay_objective <- sm_create_soil_objective("weighted_rmse", target_depth = 100, weight_factor = 2.0)
 #' 
 #' # Ordinal error for argillic horizon (prefer underestimation)
-#' ordinal_obj <- create_soil_objective("ordinal", underpredict_penalty = 1.5, overpredict_penalty = 1.0)
+#' ordinal_obj <- sm_create_soil_objective("ordinal", underpredict_penalty = 1.5,
+#'                                          overpredict_penalty = 1.0)
 #' 
 #' # Bounded error for pH (3-10 range)
-#' ph_objective <- create_soil_objective("bounded", obs_min = 3, obs_max = 10, penalty_factor = 100)
+#' ph_objective <- sm_create_soil_objective("bounded", obs_min = 3, obs_max = 10, penalty_factor = 100)
 #' 
 #' # Huber loss for robust fitting with outliers
-#' robust_obj <- create_soil_objective("huber", delta = 1.35)
+#' robust_obj <- sm_create_soil_objective("huber", delta = 1.35)
 #' 
 #' # Quantile regression for conservative estimates
-#' conservative_obj <- create_soil_objective("quantile", quantile = 0.9)
+#' conservative_obj <- sm_create_soil_objective("quantile", quantile = 0.9)
 sm_create_soil_objective <- function(type, ...) {
   args <- list(...)
   
@@ -227,6 +228,7 @@ sm_create_soil_objective <- function(type, ...) {
 #' @rdname sm_motif
 #' @param use_rust logical. If TRUE, attempt to use high-performance Rust backend (if available). Defaults to FALSE.
 #' @param compare logical. If TRUE, run both R and Rust implementations and return comparison results. Defaults to FALSE.
+#' @param uncertainty_method character. Uncertainty method: "none" (default), "hessian", "fisher", "jackknife", "profile_likelihood" or "bootstrap".
 #' @param algorithm character. Optimization algorithm for Rust backend. Options: "nelder_mead", "lbfgs", "particle_swarm", "simulated_annealing", "newton_cg", or "auto" (automatically selects best algorithm). Defaults to "nelder_mead".
 #' @details
 #' sm_optim uses numerical optimization to find the best-fitting parameters for a given
@@ -436,7 +438,7 @@ sm_optim <- function(observed, params, ..., FUN = sm_shape_sigmoid,
 
   # If comparison mode requested, run both R and Rust and return comparison
   if (compare) {
-    return(compare_r_vs_rust(observed, params, FUN = FUN, OPTFUN = OPTFUN, depths = depth_vector, ...))
+    return(sm_compare_r_vs_rust(observed, params, FUN = FUN, OPTFUN = OPTFUN, depths = depth_vector, ...))
   }
 
   # If Rust requested, dispatch to Rust backend (with R fallback)
