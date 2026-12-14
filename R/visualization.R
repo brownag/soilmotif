@@ -282,7 +282,7 @@ sm_plot_CIA_WIP <- function(indices_df,
 #' @details
 #' Colors indicate:
 #' - Blue: Depletion (DF < 1, element lost during weathering)
-#' - Gray: Unchanged (DF ≈ 1)
+#' - Gray: Unchanged (DF ~= 1)
 #' - Red: Enrichment (DF > 1, element accumulated)
 #'
 #' Heatmap layout: Depth on y-axis, elements on x-axis.

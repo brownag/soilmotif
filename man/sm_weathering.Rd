@@ -43,7 +43,7 @@ data.frame with results.
 This function:
 \enumerate{
 \item Validates input data and auto-detects element columns
-\item Converts units if needed (ppm → oxide wt\%)
+\item Converts units if needed (ppm -> oxide wt\%)
 \item Calculates requested weathering indices
 \item Returns results aligned with original depth column
 }

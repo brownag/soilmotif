@@ -14,10 +14,10 @@
   ss_res <- sum(residuals^2)
   ss_tot <- sum((observed - mean(observed))^2)
   rmse <- sqrt(mean(residuals^2))
-  # VALIDATION: Compute R² with guards against numerical issues
-  # R² = 1 - (SS_res / SS_tot)
-  # If SS_tot ≈ 0 (all observed values identical): return 1 if perfect fit, else 0
-  # If SS_res > SS_tot (predictions worse than mean): valid negative R², not error
+  # VALIDATION: Compute R-squared with guards against numerical issues
+  # R-squared = 1 - (SS_res / SS_tot)
+  # If SS_tot ~= 0 (all observed values identical): return 1 if perfect fit, else 0
+  # If SS_res > SS_tot (predictions worse than mean): valid negative R-squared, not error
   r2 <- if (ss_tot < 1e-10) {
     # Near-zero variance in observed data
     if (ss_res < 1e-10) 1.0 else 0.0

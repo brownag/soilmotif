@@ -31,15 +31,15 @@
 #' @return A list with class "bootstrap_result" containing:
 #'   \item{param_samples}{Matrix of parameter samples (n_successful x n_params)}
 #'   \item{rmse_samples}{Vector of RMSE values for each bootstrap sample}
-#'   \item{r2_samples}{Vector of R² values for each bootstrap sample}
+#'   \item{r2_samples}{Vector of R-squared values for each bootstrap sample}
 #'   \item{aic_samples}{Vector of AIC values for each bootstrap sample}
 #'   \item{failed_indices}{Vector of indices for failed bootstrap samples}
 #'   \item{n_successful}{Number of successful bootstrap samples}
 #'   \item{n_failed}{Number of failed bootstrap samples}
 #'   \item{method_used}{Character string indicating which bootstrap method was actually used}
-#'   \item{ar1_coef}{AR(1) autoregressive coefficient φ (if sieve method used), or NA}
-#'   \item{ar1_sigma2}{AR(1) innovation variance σ² (if sieve method used), or NA.
-#'     Represents the variance of innovations: σ² = γ₀(1 - φ²)}
+#'   \item{ar1_coef}{AR(1) autoregressive coefficient phi (if sieve method used), or NA}
+#'   \item{ar1_sigma2}{AR(1) innovation variance sigma^2 (if sieve method used), or NA.
+#'     Represents the variance of innovations: sigma^2 = gamma_0(1 - phi^2)}
 #'   \item{summary}{List with summary statistics (means, sds, cis)}
 #'   \item{original_fit}{List with original optimization results}
 #'   \item{settings}{List with function call settings}
@@ -465,13 +465,13 @@ sm_optim_bootstrap <- function(
   aic_mean <- mean(aic_samples)
   aic_sd <- sd(aic_samples)
   
-  # VALIDATION: Check R² values are in valid range [-Inf, 1]
-  # Negative R² indicates predictions worse than mean baseline (valid)
-  # R² > 1 indicates numerical issues
+  # VALIDATION: Check R-squared values are in valid range [-Inf, 1]
+  # Negative R-squared indicates predictions worse than mean baseline (valid)
+  # R-squared > 1 indicates numerical issues
   invalid_r2 <- r2_samples[r2_samples > 1 | is.nan(r2_samples)]
   if (length(invalid_r2) > 0) {
     warning(
-      "Bootstrap R² values contain invalid entries: ",
+      "Bootstrap R2 values contain invalid entries: ",
       length(invalid_r2[r2_samples > 1]),
       " values > 1 (numerical issues), ",
       length(invalid_r2[is.nan(r2_samples)]),
@@ -520,11 +520,11 @@ print.bootstrap_result <- function(x, ...) {
   cat(sprintf("Failed fits: %d\n", length(x$failed_indices)))
 
   if (!is.na(x$ar1_coef)) {
-    cat(sprintf("AR(1) coefficient (φ): %.4f\n", x$ar1_coef))
+    cat(sprintf("AR(1) coefficient (\u03c6): %.4f\n", x$ar1_coef))
   }
 
   if (!is.na(x$ar1_sigma2)) {
-    cat(sprintf("AR(1) innovation variance (σ²): %.4f\n", x$ar1_sigma2))
+    cat(sprintf("AR(1) innovation variance (\u03c3\u00b2): %.4f\n", x$ar1_sigma2))
   }
 
   if (nrow(x$param_samples) > 0) {
@@ -581,11 +581,11 @@ summary.bootstrap_result <- function(object, ...) {
   cat(sprintf("Failed fits: %d\n", length(object$failed_indices)))
 
   if (!is.na(object$ar1_coef)) {
-    cat(sprintf("AR(1) coefficient (φ): %.4f\n", object$ar1_coef))
+    cat(sprintf("AR(1) coefficient (\u03c6): %.4f\n", object$ar1_coef))
   }
 
   if (!is.na(object$ar1_sigma2)) {
-    cat(sprintf("AR(1) innovation variance (σ²): %.4f\n", object$ar1_sigma2))
+    cat(sprintf("AR(1) innovation variance (\u03c3\u00b2): %.4f\n", object$ar1_sigma2))
   }
 
   if (nrow(object$param_samples) > 0) {

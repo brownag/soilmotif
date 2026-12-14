@@ -21,7 +21,7 @@ Creates a heatmap showing element depletion factors across a soil depth profile.
 Colors indicate:
 \itemize{
 \item Blue: Depletion (DF < 1, element lost during weathering)
-\item Gray: Unchanged (DF ≈ 1)
+\item Gray: Unchanged (DF ~= 1)
 \item Red: Enrichment (DF > 1, element accumulated)
 }
 

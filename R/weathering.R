@@ -281,7 +281,7 @@
 #' @details
 #' This function:
 #' 1. Validates input data and auto-detects element columns
-#' 2. Converts units if needed (ppm → oxide wt%)
+#' 2. Converts units if needed (ppm -> oxide wt%)
 #' 3. Calculates requested weathering indices
 #' 4. Returns results aligned with original depth column
 #'

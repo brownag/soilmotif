@@ -60,15 +60,15 @@ If TRUE and method="auto", falls back on AR(1) failure; if FALSE, errors (defaul
 A list with class "bootstrap_result" containing:
 \item{param_samples}{Matrix of parameter samples (n_successful x n_params)}
 \item{rmse_samples}{Vector of RMSE values for each bootstrap sample}
-\item{r2_samples}{Vector of R² values for each bootstrap sample}
+\item{r2_samples}{Vector of R-squared values for each bootstrap sample}
 \item{aic_samples}{Vector of AIC values for each bootstrap sample}
 \item{failed_indices}{Vector of indices for failed bootstrap samples}
 \item{n_successful}{Number of successful bootstrap samples}
 \item{n_failed}{Number of failed bootstrap samples}
 \item{method_used}{Character string indicating which bootstrap method was actually used}
-\item{ar1_coef}{AR(1) autoregressive coefficient φ (if sieve method used), or NA}
-\item{ar1_sigma2}{AR(1) innovation variance σ² (if sieve method used), or NA.
-Represents the variance of innovations: σ² = γ₀(1 - φ²)}
+\item{ar1_coef}{AR(1) autoregressive coefficient phi (if sieve method used), or NA}
+\item{ar1_sigma2}{AR(1) innovation variance sigma^2 (if sieve method used), or NA.
+Represents the variance of innovations: sigma^2 = gamma_0(1 - phi^2)}
 \item{summary}{List with summary statistics (means, sds, cis)}
 \item{original_fit}{List with original optimization results}
 \item{settings}{List with function call settings}
