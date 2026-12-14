@@ -1,5 +1,12 @@
 # soilmotif 0.1.0 (Current Development)
 
+## Rust backend and equal-area splines
+* The Rust backend moved from extendr to savvy. The Rust code now comes from the `soilmotif-r` crate in soilmotif-rs, copied into `src/rust/` and vendored for offline CRAN builds (rustc >= 1.81). tokio and OpenBLAS are no longer required.
+* Added `sm_mpspline()`, `sm_mpspline_csr()` and `sm_stock()` for equal-area spline fitting (unweighted or mass-weighted) and stock integration; unweighted 1 cm estimates match mpspline2 within 1e-4 relative.
+* Fixed `sm_shape_spline(strict = TRUE, ascending = FALSE)`, which rejected valid descending values.
+* Restored the residuals calculation in model-selection fit statistics.
+* Removed the internal `test_multi_param_rust` export.
+
 ## Phase 3 Features (Advanced Analysis)
 * **Uncertainty Quantification (Phase 3e)**:
   - Added block bootstrap for autocorrelated residuals (preserves depth-ordered structure)
