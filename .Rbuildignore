@@ -19,3 +19,10 @@
 
 ^src/rust/\.cargo$
 ^src/rust/target$
+^target$
+^\.development$
+^\.claude$
+^CLAUDE\.md$
+^Rplots\.pdf$
+^tools$
+^src/rust/vendor$

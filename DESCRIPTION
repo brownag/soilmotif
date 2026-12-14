@@ -7,6 +7,7 @@ Author: Andrew G. Brown [aut, cre]
 Maintainer: Andrew G. Brown <brown.andrewg@gmail.com>
 Description: Fit generalized shape functions to soil property data that vary over depth. Includes automated model selection across seven motif types (uniform, gradational, exponential, wetting_front, abrupt, peak, minimax) and comprehensive data preprocessing for horizon data. The parameters of shape functions are designed to provide simple terminology and intuitive descriptors for comparing the depth distributions of properties found in soils of different areas and as predicted by different types of models.
 License: GPL (>= 3)
+Copyright: see inst/AUTHORS
 Encoding: UTF-8
 LazyData: true
 Depends: R (>= 4.1.0)

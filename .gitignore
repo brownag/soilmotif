@@ -39,3 +39,7 @@ target/
 # Temporary AI agent workspace (should NOT be committed)
 .github/working/
 CLAUDE.md
+src/rust/vendor.tar.xz
+src/rust/vendor-config.toml
+src/rust/vendor/
+src/rust/.cargo/

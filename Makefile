@@ -3,13 +3,17 @@
 # This Makefile contains common development workflows for the soilmotif R package.
 # It is ignored by .Rbuildignore and should not be included in package builds.
 
-.PHONY: sync help install test check docs clean all ffi-document ffi-install ffi-test
+.PHONY: sync vendor help install test check docs clean all ffi-document ffi-install ffi-test
 
 # Copy soilmotif-core and soilmotif-r into src/rust/, then regenerate wrappers
 SOILMOTIF_RS ?= ../soilmotif-rs
 sync:
 	sh $(SOILMOTIF_RS)/scripts/sync-r-package.sh .
 	savvy-cli update . src/rust/soilmotif-r
+
+# Vendor Rust crates for CRAN (run after the last sync, before R CMD build)
+vendor:
+	sh tools/vendor-rust.sh
 
 # Default target
 help:
@@ -23,6 +27,8 @@ help:
 	@echo "  build        - Run R CMD build"
 	@echo "  docs         - Generate documentation with roxygen2"
 	@echo "  clean        - Clean build artifacts"
+	@echo "  sync         - Copy soilmotif-core/-r into src/rust/"
+	@echo "  vendor       - Vendor Rust crates into src/rust/vendor.tar.xz (after sync)"
 	@echo ""
 	@echo "FFI Development (Rust-R Integration):"
 	@echo "  ffi-document - Regenerate R wrappers and src/init.c (savvy-cli)"

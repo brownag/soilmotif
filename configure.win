@@ -46,8 +46,19 @@ case "$($CC -dumpmachine)" in
 esac
 echo "using Rust target: '${TARGET}'"
 
+# CRAN builds ship vendored crates (tools/vendor-rust.sh): build offline.
+OFFLINE_FLAGS=""
+if [ -f src/rust/vendor.tar.xz ]; then
+  echo "using vendored Rust crates (offline build)"
+  (cd src/rust && rm -rf vendor .cargo && tar -xJf vendor.tar.xz && mkdir .cargo && cp vendor-config.toml .cargo/config.toml) || exit 1
+  OFFLINE_FLAGS="--offline"
+else
+  echo "no vendor.tar.xz: building with crates downloaded by cargo"
+fi
+
 sed \
   -e "s/@TARGET@/${TARGET}/" \
   -e "s/@PROFILE@/${PROFILE}/" \
+  -e "s/@OFFLINE_FLAGS@/${OFFLINE_FLAGS}/" \
   -e "s/@FEATURE_FLAGS@/${FEATURE_FLAGS}/" \
   src/Makevars.win.in > src/Makevars.win
