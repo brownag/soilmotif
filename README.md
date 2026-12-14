@@ -33,7 +33,7 @@ You will need:
 - C compiler (included with Rtools, Xcode, or build-essential)
 
 - Rust toolchain (`rustc`, `cargo`):
-  <https://www.rust-lang.org/tools/install/>
+  <https://rust-lang.org/tools/install/>
 
 ## Example
 
@@ -61,7 +61,7 @@ x <- data.frame(
 # Step-wise Horizon-level Depletion Percentage Example
 
 Common morphologic descriptions of soils by genetic horizon can be made
-continuous by assuming they represent a “step” function. Repeat the
+continuous by assuming they represent a "step" function. Repeat the
 horizon-level property value as many times as each horizon is thick (in
 centimeters, or whatever unit you are interested in).
 
@@ -142,7 +142,7 @@ gradient of property increase than was initially guessed with parameters
 `c(25, 100)`. The optimized curve fits the data more closely with a
 smoother transition zone centered around 45 cm. Note that the optimized
 parameters can fall outside the typical \[0,1\] range for shape
-parameters—this is expected behavior as the optimization algorithm
+parameters--this is expected behavior as the optimization algorithm
 selects parameter values that best fit the observed data, even if they
 represent extreme sigmoid transformations.
 
@@ -284,10 +284,10 @@ small (n \< 50)
 
 **Use Block Bootstrap if:** - You have depth-ordered or
 spatially-ordered data - Autocorrelation structure is unknown - You want
-a robust, parameter-free method - ✓ Recommended for most soil profile
+a robust, parameter-free method - (+) Recommended for most soil profile
 data
 
-**Use Sieve Bootstrap if:** - You’ve verified AR(1) structure in
+**Use Sieve Bootstrap if:** - You've verified AR(1) structure in
 residuals (plot ACF) - Autocorrelation is moderate to strong and
 persistent - You want slightly narrower intervals for well-behaved AR(1)
 data
