@@ -1,0 +1,20 @@
+[package]
+name = "soilmotif-arrow"
+version = "0.1.0"
+edition = "2021"
+rust-version = "1.89"
+
+[features]
+default = ["simd"]
+simd = ["dep:soilmotif-simd"]
+
+[lib]
+crate-type = ["rlib"]
+
+[dependencies]
+soilmotif-core = { path = "../soilmotif-core" }
+soilmotif-simd = { path = "../soilmotif-simd", optional = true }
+arrow-array = { version = "60", default-features = false, features = ["ffi"] }
+arrow-buffer = { version = "60", default-features = false }
+arrow-data = { version = "60", default-features = false, features = ["ffi"] }
+arrow-schema = { version = "60", default-features = false, features = ["ffi"] }

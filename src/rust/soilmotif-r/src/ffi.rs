@@ -94,6 +94,29 @@ fn list_of_vecs(l: &ListSexp, what: &str) -> savvy::Result<Vec<Vec<f64>>> {
 
 // --- exports --------------------------------------------------------------
 
+/// Consume a nanoarrow horizon stream and write unweighted spline segments
+/// to an empty nanoarrow stream. The same lambda is used for all profiles.
+// savvy-cli reads source without evaluating Cargo cfgs. Register the same
+// symbol in both builds; only the Arrow build can dereference stream pointers.
+#[savvy]
+fn mpspline_fit_arrow_stream(
+    input: Sexp,
+    output: Sexp,
+    lambda: NumericScalar,
+) -> savvy::Result<()> {
+    #[cfg(feature = "arrow")]
+    {
+        crate::arrow::fit_nanoarrow(input, output, lambda.as_f64())
+    }
+    #[cfg(not(feature = "arrow"))]
+    {
+        let _ = (input, output, lambda);
+        Err(savvy::Error::new(
+            "the Rust backend was built without Arrow support",
+        ))
+    }
+}
+
 /// Check that the Rust backend is available.
 #[savvy]
 fn check_rust_backend() -> savvy::Result<savvy::Sexp> {

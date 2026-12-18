@@ -69,6 +69,11 @@ SEXP savvy_mpspline_eval_csr_rust__impl(SEXP c_arg__c0, SEXP c_arg__c1, SEXP c_a
     return handle_result(res);
 }
 
+SEXP savvy_mpspline_fit_arrow_stream__impl(SEXP c_arg__input, SEXP c_arg__output, SEXP c_arg__lambda) {
+    SEXP res = savvy_mpspline_fit_arrow_stream__ffi(c_arg__input, c_arg__output, c_arg__lambda);
+    return handle_result(res);
+}
+
 SEXP savvy_mpspline_fit_csr_rust__impl(SEXP c_arg__top, SEXP c_arg__bottom, SEXP c_arg__value, SEXP c_arg__group_offsets, SEXP c_arg__lambda, SEXP c_arg__fidelity_name, SEXP c_arg__bd, SEXP c_arg__rf) {
     SEXP res = savvy_mpspline_fit_csr_rust__ffi(c_arg__top, c_arg__bottom, c_arg__value, c_arg__group_offsets, c_arg__lambda, c_arg__fidelity_name, c_arg__bd, c_arg__rf);
     return handle_result(res);
@@ -157,6 +162,7 @@ static const R_CallMethodDef CallEntries[] = {
     {"savvy_fuzzy_kmeans_rust__impl", (DL_FUNC) &savvy_fuzzy_kmeans_rust__impl, 6},
     {"savvy_mahalanobis_boundary_detection_rust__impl", (DL_FUNC) &savvy_mahalanobis_boundary_detection_rust__impl, 3},
     {"savvy_mpspline_eval_csr_rust__impl", (DL_FUNC) &savvy_mpspline_eval_csr_rust__impl, 9},
+    {"savvy_mpspline_fit_arrow_stream__impl", (DL_FUNC) &savvy_mpspline_fit_arrow_stream__impl, 3},
     {"savvy_mpspline_fit_csr_rust__impl", (DL_FUNC) &savvy_mpspline_fit_csr_rust__impl, 8},
     {"savvy_objective_bounded_rust__impl", (DL_FUNC) &savvy_objective_bounded_rust__impl, 6},
     {"savvy_objective_huber_rust__impl", (DL_FUNC) &savvy_objective_huber_rust__impl, 4},

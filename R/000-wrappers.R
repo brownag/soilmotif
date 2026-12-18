@@ -99,6 +99,12 @@ NULL
   .Call(savvy_mpspline_eval_csr_rust__impl, `c0`, `c1`, `c2`, `bounds`, `seg_offsets`, `depths`, `breaks`, `vlow`, `vhigh`)
 }
 
+#' Consume a nanoarrow horizon stream and write unweighted spline segments
+#' to an empty nanoarrow stream. The same lambda is used for all profiles.
+`mpspline_fit_arrow_stream` <- function(`input`, `output`, `lambda`) {
+  invisible(.Call(savvy_mpspline_fit_arrow_stream__impl, `input`, `output`, `lambda`))
+}
+
 #' Fit CSR profiles.
 #'
 #' `lambda` is a scalar or one value per profile; `fidelity` is

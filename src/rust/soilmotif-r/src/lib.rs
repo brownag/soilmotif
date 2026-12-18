@@ -12,6 +12,8 @@
 
 #![warn(dead_code)]
 
+#[cfg(feature = "arrow")]
+mod arrow;
 pub mod batch;
 pub mod horizons;
 pub mod mpspline;

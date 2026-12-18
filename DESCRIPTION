@@ -9,7 +9,9 @@ Copyright: see inst/AUTHORS
 Encoding: UTF-8
 LazyData: true
 Depends: R (>= 4.1.0)
-SystemRequirements: Cargo (Rust's package manager), rustc (>= 1.81)
+SystemRequirements: Cargo (Rust's package manager), rustc (>= 1.81);
+    optional Arrow support requires rustc (>= 1.89) and SAVVY_FEATURES=arrow
+    at installation.
 RoxygenNote: 7.3.3
 Roxygen: list(markdown = TRUE)
 Imports: 
@@ -23,6 +25,7 @@ Suggests:
     dplyr,
     ggplot2,
     mpspline2,
+    nanoarrow,
     purrr,
     testthat (>= 3.0.0),
     tidyr,

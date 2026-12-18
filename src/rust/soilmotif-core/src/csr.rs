@@ -6,8 +6,8 @@
 //! spline boundary (ADR 0002), and all outputs are written into caller-owned
 //! slices (ADR 0003).
 
-use crate::integrate::{stock_fixed_depth_from_mass, IntegrationError};
-use crate::mapping::{horizon_mass, MappingError};
+use crate::integrate::{stock_mass_space, IntegrationError};
+use crate::mapping::{depth_to_mass, horizon_mass, MappingError};
 use crate::spline::{
     evaluate, fit_equal_area_quad_gapped, fit_equal_area_quad_gapped_with_weights, SoilMotifError,
 };
@@ -475,12 +475,43 @@ pub fn stock_csr(
     z_bottom: f64,
     out: &mut [f64],
 ) -> Result<(), CsrError> {
+    stock_profiles(csr, lambda, z_top, z_bottom, out.len(), |i, s, b, a, z| {
+        out[i] = stock_mass_space(s, b, a, z)?;
+        Ok(())
+    })
+}
+
+/// Visit scalar-fitted stock profiles and their mapped mass intervals in CSR order.
+///
+/// Batch adapters can pack the borrowed coefficients and intervals for a
+/// different integration kernel without reimplementing stock's validation,
+/// weighted fitting, or depth mapping. The usual CSR-wide prechecks run before
+/// visiting any profile. A visitor error stops processing at that profile and
+/// is reported as a CSR integration error.
+pub fn visit_stock_profiles(
+    csr: &CsrRef<'_>,
+    lambda: &[f64],
+    z_top: f64,
+    z_bottom: f64,
+    visit: impl FnMut(usize, &[QuadCoeffs], &[f32], f64, f64) -> Result<(), IntegrationError>,
+) -> Result<(), CsrError> {
+    stock_profiles(csr, lambda, z_top, z_bottom, csr.n_profiles(), visit)
+}
+
+fn stock_profiles(
+    csr: &CsrRef<'_>,
+    lambda: &[f64],
+    z_top: f64,
+    z_bottom: f64,
+    capacity: usize,
+    mut visit: impl FnMut(usize, &[QuadCoeffs], &[f32], f64, f64) -> Result<(), IntegrationError>,
+) -> Result<(), CsrError> {
     csr.validate()?;
     let n = csr.n_profiles();
     let (Some(bd), Some(rf)) = (csr.bd, csr.rf) else {
         return Err(err(CsrErrorKind::MissingMassColumns, 0));
     };
-    if out.len() < n {
+    if capacity < n {
         return Err(err(CsrErrorKind::OutputCapacityExceeded, 0));
     }
     precheck_stock(csr, lambda, bd, rf)?;
@@ -493,7 +524,7 @@ pub fn stock_csr(
     let mut seg = [QuadCoeffs::default(); MAX_H];
     let mut bnd = [0.0f32; MAX_H + 1];
 
-    for (i, slot) in out[..n].iter_mut().enumerate() {
+    for i in 0..n {
         let r = csr.range(i);
         let h = r.len();
         let lam = lambda_for(lambda, i, n)?;
@@ -519,15 +550,14 @@ pub fn stock_csr(
             &mut bnd[..=h],
         )
         .map_err(|e| err(CsrErrorKind::Spline(e), i))?;
-        *slot = stock_fixed_depth_from_mass(
-            &seg[..count],
-            &bnd[..=count],
-            &bounds_z[..h],
-            &dm[..h],
-            z_top,
-            z_bottom,
-        )
-        .map_err(|e| err(CsrErrorKind::Integration(e), i))?;
+        let mass_at = |depth| {
+            depth_to_mass(depth, &bounds_z[..h], &dm[..h])
+                .map_err(|e| err(CsrErrorKind::Integration(IntegrationError::Mapping(e)), i))
+        };
+        let a = mass_at(z_top)?;
+        let b = mass_at(z_bottom)?;
+        visit(i, &seg[..count], &bnd[..=count], a, b)
+            .map_err(|e| err(CsrErrorKind::Integration(e), i))?;
     }
     Ok(())
 }

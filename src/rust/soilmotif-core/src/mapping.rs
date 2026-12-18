@@ -16,6 +16,25 @@ pub enum MappingError {
     AggregateMassOverflow,
 }
 
+impl core::fmt::Display for MappingError {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        f.write_str(match self {
+            Self::LengthMismatch => {
+                "depth intervals and mass thicknesses must have the same length"
+            }
+            Self::NonFiniteInput => "depth and mass mapping inputs must be finite",
+            Self::InvalidGeometry => {
+                "invalid horizon geometry, bulk density, or rock-fragment fraction"
+            }
+            Self::InvalidMass => {
+                "mass thickness must be nonnegative and zero for zero-thickness horizons"
+            }
+            Self::InvalidEpsilon => "mass-to-depth epsilon must be finite and nonnegative",
+            Self::AggregateMassOverflow => "cumulative fine-earth mass exceeds the finite range",
+        })
+    }
+}
+
 fn validate_profile(bounds_z: &[(f64, f64)], dm: &[f64]) -> Result<f64, MappingError> {
     if bounds_z.len() != dm.len() {
         return Err(MappingError::LengthMismatch);

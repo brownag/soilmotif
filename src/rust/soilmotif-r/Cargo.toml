@@ -11,6 +11,10 @@ doctest = false
 [dependencies]
 soilmotif-core = { path = "../soilmotif-core" }
 savvy = { version = "0.11", optional = true }
+soilmotif-arrow = { path = "../soilmotif-arrow", optional = true }
+arrow-array = { version = "60.2", default-features = false, features = ["ffi"], optional = true }
+arrow-schema = { version = "60.2", default-features = false, optional = true }
+arrow-select = { version = "60.2", default-features = false, optional = true }
 ndarray = "0.16"
 argmin = { version = "0.9", default-features = false }
 argmin-math = { version = "0.3", default-features = false, features = ["vec"] }
@@ -22,4 +26,4 @@ rand_pcg = "0.9"
 default = ["rayon-support"]
 rayon-support = []
 ffi = ["dep:savvy"]
-
+arrow = ["ffi", "dep:soilmotif-arrow", "dep:arrow-array", "dep:arrow-schema", "dep:arrow-select"]

@@ -4,6 +4,7 @@ SEXP savvy_check_rust_backend__ffi(void);
 SEXP savvy_fuzzy_kmeans_rust__ffi(SEXP c_arg__data, SEXP c_arg__k, SEXP c_arg__m, SEXP c_arg__max_iter, SEXP c_arg__tol, SEXP c_arg__centers_init);
 SEXP savvy_mahalanobis_boundary_detection_rust__ffi(SEXP c_arg__element_matrix, SEXP c_arg__depths, SEXP c_arg__window_size);
 SEXP savvy_mpspline_eval_csr_rust__ffi(SEXP c_arg__c0, SEXP c_arg__c1, SEXP c_arg__c2, SEXP c_arg__bounds, SEXP c_arg__seg_offsets, SEXP c_arg__depths, SEXP c_arg__breaks, SEXP c_arg__vlow, SEXP c_arg__vhigh);
+SEXP savvy_mpspline_fit_arrow_stream__ffi(SEXP c_arg__input, SEXP c_arg__output, SEXP c_arg__lambda);
 SEXP savvy_mpspline_fit_csr_rust__ffi(SEXP c_arg__top, SEXP c_arg__bottom, SEXP c_arg__value, SEXP c_arg__group_offsets, SEXP c_arg__lambda, SEXP c_arg__fidelity_name, SEXP c_arg__bd, SEXP c_arg__rf);
 SEXP savvy_objective_bounded_rust__ffi(SEXP c_arg__observed, SEXP c_arg__predicted, SEXP c_arg__depths, SEXP c_arg__obs_min, SEXP c_arg__obs_max, SEXP c_arg__penalty_factor);
 SEXP savvy_objective_huber_rust__ffi(SEXP c_arg__observed, SEXP c_arg__predicted, SEXP c_arg__depths, SEXP c_arg__delta);

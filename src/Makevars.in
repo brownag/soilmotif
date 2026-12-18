@@ -3,6 +3,7 @@ TARGET = @TARGET@
 PROFILE = @PROFILE@
 FEATURE_FLAGS = @FEATURE_FLAGS@
 OFFLINE_FLAGS = @OFFLINE_FLAGS@
+RUST_WORKSPACE = @RUST_WORKSPACE@
 
 # Add flags if necessary
 RUSTFLAGS =
@@ -29,13 +30,13 @@ $(STATLIB):
 	  export RUSTFLAGS="$(RUSTFLAGS)" && \
 	  @BEFORE_CARGO_BUILD@ \
 	  echo "cargo build $(CARGO_BUILD_ARGS)" && \
-	  cd ./rust && cargo build $(CARGO_BUILD_ARGS)
+	  cd ./rust/$(RUST_WORKSPACE) && cargo build $(CARGO_BUILD_ARGS)
 
 clean_intermediate: $(SHLIB)
 	rm -f $(STATLIB)
-	rm -Rf ./rust/target ./rust/cargo-home ./rust/vendor ./rust/.cargo
+	rm -Rf ./rust/target ./rust/cargo-home ./rust/vendor ./rust/.cargo ./rust/ffi/.cargo
 
 clean:
-	rm -Rf $(SHLIB) $(OBJECTS) $(STATLIB) ./rust/target ./rust/cargo-home ./rust/vendor ./rust/.cargo
+	rm -Rf $(SHLIB) $(OBJECTS) $(STATLIB) ./rust/target ./rust/cargo-home ./rust/vendor ./rust/.cargo ./rust/ffi/.cargo
 
 .PHONY: all clean_intermediate clean

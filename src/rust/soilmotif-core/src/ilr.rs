@@ -22,6 +22,15 @@ pub enum IlrError {
     NonPositivePart,
 }
 
+impl core::fmt::Display for IlrError {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        f.write_str(match self {
+            Self::NonFiniteInput => "ILR inputs must be finite",
+            Self::NonPositivePart => "composition parts must be strictly positive",
+        })
+    }
+}
+
 /// Map a positive composition `[x0, x1, x2]` to ILR coordinates `[z1, z2]`.
 ///
 /// Errors: `NonFiniteInput` for NaN or infinite parts, `NonPositivePart` for

@@ -1,5 +1,7 @@
 [workspace]
-members = ["soilmotif-core", "soilmotif-r"]
+members = ["soilmotif-core", "soilmotif-r", "soilmotif-arrow", "soilmotif-simd"]
+default-members = ["soilmotif-core", "soilmotif-r"]
+exclude = ["ffi"]
 resolver = "2"
 
 [workspace.package]
