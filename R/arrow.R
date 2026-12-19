@@ -33,3 +33,13 @@ sm_mpspline_arrow <- function(x, lambda = 0.1) {
   mpspline_fit_arrow_stream(input, output, as.double(lambda))
   output
 }
+
+#' @name mpspline_fit_arrow_stream
+#' @param input A nanoarrow horizon stream with the columns and sort order
+#'   described in [sm_mpspline_arrow()]. Once the native fit takes ownership
+#'   of the stream, it cannot be reused, even if fitting fails.
+#' @param output A distinct, empty nanoarrow stream allocated by the caller.
+#'   It receives the fitted segments only on success. The caller is responsible
+#'   for consuming or releasing the resulting stream.
+#' @param lambda A single numeric smoothing parameter shared by all profiles.
+NULL
