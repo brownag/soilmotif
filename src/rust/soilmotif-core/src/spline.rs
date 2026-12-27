@@ -281,10 +281,248 @@ pub fn evaluate(
     }
 }
 
+/// Analytical mean of a fitted spline over the closed interval
+/// `[z_top, z_bottom]`.
+///
+/// Integrates each overlapping quadratic segment exactly and divides by the
+/// interval width. Returns `f64::NAN` when the interval is non-finite, empty or
+/// reversed, or is not fully inside the fitted extent
+/// `[bounds[0], bounds[segments.len()]]`.
+pub fn interval_mean(
+    segments: &[QuadCoeffs],
+    bounds: &[f32],
+    z_top: f64,
+    z_bottom: f64,
+) -> Result<f64, SoilMotifError> {
+    use SoilMotifError::*;
+
+    if segments.is_empty() || bounds.len().checked_sub(1) != Some(segments.len()) {
+        return Err(InvalidDimensions);
+    }
+    if !bounds.iter().all(|edge| edge.is_finite()) {
+        return Err(NonFiniteInput);
+    }
+    if bounds.windows(2).any(|edges| edges[0] >= edges[1]) {
+        return Err(InvalidGeometry);
+    }
+    if segments
+        .iter()
+        .any(|s| !(s.c0.is_finite() && s.c1.is_finite() && s.c2.is_finite()))
+    {
+        return Err(NonFiniteInput);
+    }
+    let lo = f64::from(bounds[0]);
+    let hi = f64::from(bounds[segments.len()]);
+    if !z_top.is_finite()
+        || !z_bottom.is_finite()
+        || z_top >= z_bottom
+        || z_top < lo
+        || z_bottom > hi
+    {
+        return Ok(f64::NAN);
+    }
+
+    let mut area = 0.0f64;
+    for (k, seg) in segments.iter().enumerate() {
+        let seg_top = f64::from(bounds[k]);
+        let seg_bottom = f64::from(bounds[k + 1]);
+        let a = z_top.max(seg_top);
+        let b = z_bottom.min(seg_bottom);
+        if b <= a {
+            continue;
+        }
+        let u0 = a - seg_top;
+        let h = b - a;
+        // Integral of c0 + c1*u + c2*u^2 over u in [u0, u0 + h].
+        let c0 = f64::from(seg.c0);
+        let c1 = f64::from(seg.c1);
+        let c2 = f64::from(seg.c2);
+        area += h * (c0 + c1 * (u0 + h / 2.0) + c2 * (u0 * u0 + u0 * h + h * h / 3.0));
+    }
+    Ok(area / (z_bottom - z_top))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
     use proptest::prelude::*;
+
+    fn seg(c0: f32, c1: f32, c2: f32) -> QuadCoeffs {
+        QuadCoeffs { c0, c1, c2 }
+    }
+
+    #[test]
+    fn recovers_constant_linear_and_quadratic_profiles_exactly() {
+        // Constant 5 on [0, 10].
+        let constant = [seg(5.0, 0.0, 0.0)];
+        let bounds = [0.0f32, 10.0];
+        let mean = interval_mean(&constant, &bounds, 2.0, 7.0).unwrap();
+        assert!((mean - 5.0).abs() < 1e-12);
+
+        // Linear f(z) = 1 + 2z on [0, 10]; mean over [1, 5] = (3 + 11) / 2 = 7.
+        let linear = [seg(1.0, 2.0, 0.0)];
+        let mean = interval_mean(&linear, &bounds, 1.0, 5.0).unwrap();
+        assert!((mean - 7.0).abs() < 1e-12);
+
+        // Quadratic f(z) = z^2 on [0, 3]; mean over [1, 3] = (27 - 1) / (3 * 2) = 13/3.
+        let quadratic = [seg(0.0, 0.0, 1.0)];
+        let bounds = [0.0f32, 3.0];
+        let mean = interval_mean(&quadratic, &bounds, 1.0, 3.0).unwrap();
+        assert!((mean - 13.0 / 3.0).abs() < 1e-12);
+    }
+
+    #[test]
+    fn integrates_across_multiple_segments() {
+        // Segment 0 on [0, 2]: f(z) = 2 (constant).
+        // Segment 1 on [2, 5]: f(z) = 4 + 3*(z - 2) (linear from 4 to 13).
+        let segments = [seg(2.0, 0.0, 0.0), seg(4.0, 3.0, 0.0)];
+        let bounds = [0.0f32, 2.0, 5.0];
+        let expected = (2.0 * 2.0 + (4.0 + 13.0) / 2.0 * 3.0) / 5.0;
+        let mean = interval_mean(&segments, &bounds, 0.0, 5.0).unwrap();
+        assert!((mean - expected).abs() < 1e-12);
+        // Sub-interval crossing the knot.
+        let expected = (2.0 * 1.0 + (4.0 + 8.5) / 2.0 * 1.5) / 2.5;
+        let mean = interval_mean(&segments, &bounds, 1.0, 3.5).unwrap();
+        assert!((mean - expected).abs() < 1e-12);
+    }
+
+    #[test]
+    fn invalid_or_out_of_extent_intervals_return_nan() {
+        let segments = [seg(1.0, 2.0, 0.0)];
+        let bounds = [0.0f32, 10.0];
+        for (top, bottom) in [
+            (-1.0, 5.0),
+            (5.0, 11.0),
+            (5.0, 5.0),
+            (6.0, 5.0),
+            (f64::NAN, 5.0),
+            (0.0, f64::INFINITY),
+        ] {
+            assert!(interval_mean(&segments, &bounds, top, bottom)
+                .unwrap()
+                .is_nan());
+        }
+    }
+
+    #[test]
+    fn structural_errors_match_evaluate() {
+        let segments = [seg(1.0, 2.0, 0.0)];
+        assert_eq!(
+            interval_mean(&[], &[0.0], 0.0, 1.0),
+            Err(SoilMotifError::InvalidDimensions)
+        );
+        assert_eq!(
+            interval_mean(&segments, &[0.0, 1.0, 2.0], 0.0, 1.0),
+            Err(SoilMotifError::InvalidDimensions)
+        );
+        assert_eq!(
+            interval_mean(&segments, &[0.0, f32::NAN], 0.0, 1.0),
+            Err(SoilMotifError::NonFiniteInput)
+        );
+        assert_eq!(
+            interval_mean(&segments, &[2.0, 1.0], 0.0, 1.0),
+            Err(SoilMotifError::InvalidGeometry)
+        );
+        assert_eq!(
+            interval_mean(&[seg(f32::NAN, 0.0, 0.0)], &[0.0, 1.0], 0.0, 1.0),
+            Err(SoilMotifError::NonFiniteInput)
+        );
+    }
+
+    #[test]
+    fn fitted_horizon_intervals_preserve_mass() {
+        let tops = [0.0f32, 20.0, 50.0];
+        let bottoms = [20.0f32, 50.0, 100.0];
+        let means = [30.0f32, 12.5, 4.0];
+        let mut out_segments = [QuadCoeffs::default(); 6];
+        let mut out_bounds = [0.0f32; 7];
+        let n_segs = fit_equal_area_quad_gapped::<16>(
+            &tops,
+            &bottoms,
+            &means,
+            0.0,
+            SplineFidelity::Unweighted,
+            &mut out_segments,
+            &mut out_bounds,
+        )
+        .unwrap();
+        let segs = &out_segments[..n_segs];
+        let bnds = &out_bounds[..=n_segs];
+        for i in 0..tops.len() {
+            let got = interval_mean(segs, bnds, f64::from(tops[i]), f64::from(bottoms[i])).unwrap();
+            assert!(
+                (got - f64::from(means[i])).abs() < 1e-4,
+                "horizon {i}: {got} vs {}",
+                means[i]
+            );
+        }
+
+        // Mass-weighted fits conserve the width-weighted mean for any lambda.
+        let widths: Vec<f32> = tops.iter().zip(&bottoms).map(|(t, b)| b - t).collect();
+        let mut out_segments = [QuadCoeffs::default(); 6];
+        let mut out_bounds = [0.0f32; 7];
+        let n_segs = fit_equal_area_quad_gapped_with_weights::<16>(
+            &tops,
+            &bottoms,
+            &means,
+            0.1,
+            &widths,
+            &mut out_segments,
+            &mut out_bounds,
+        )
+        .unwrap();
+        let segs = &out_segments[..n_segs];
+        let bnds = &out_bounds[..=n_segs];
+        let (mut observed, mut expected) = (0.0f64, 0.0f64);
+        for i in 0..tops.len() {
+            let got = interval_mean(segs, bnds, f64::from(tops[i]), f64::from(bottoms[i])).unwrap();
+            let w = f64::from(widths[i]);
+            observed += w * got;
+            expected += w * f64::from(means[i]);
+        }
+        assert!(
+            (observed - expected).abs() <= 1e-4 * expected.abs(),
+            "mass: {observed} vs {expected}"
+        );
+    }
+
+    #[test]
+    fn fitted_gapped_horizons_and_bridge_preserve_mass() {
+        let tops = [0.0f32, 20.0];
+        let bottoms = [10.0f32, 30.0];
+        let means = [5.0f32, 15.0];
+        let mut out_segments = [QuadCoeffs::default(); 6];
+        let mut out_bounds = [0.0f32; 7];
+        let n_segs = fit_equal_area_quad_gapped::<16>(
+            &tops,
+            &bottoms,
+            &means,
+            0.0,
+            SplineFidelity::Unweighted,
+            &mut out_segments,
+            &mut out_bounds,
+        )
+        .unwrap();
+        assert_eq!(n_segs, 3);
+        let segs = &out_segments[..n_segs];
+        let bnds = &out_bounds[..=n_segs];
+        for i in 0..tops.len() {
+            let got = interval_mean(segs, bnds, f64::from(tops[i]), f64::from(bottoms[i])).unwrap();
+            assert!(
+                (got - f64::from(means[i])).abs() < 1e-4,
+                "horizon {i}: {got} vs {}",
+                means[i]
+            );
+        }
+        // Whole-extent mean equals the weighted sum of horizon areas plus the
+        // analytically integrated bridge segment.
+        let whole = interval_mean(segs, bnds, 0.0, 30.0).unwrap();
+        let bridge_seg = segs[1];
+        let h = 10.0f64;
+        let bridge_area = h * (f64::from(bridge_seg.c0) + f64::from(bridge_seg.c1) * h / 2.0);
+        let expected = (5.0 * 10.0 + bridge_area + 15.0 * 10.0) / 30.0;
+        assert!((whole - expected).abs() < 1e-5, "{whole} vs {expected}");
+    }
 
     proptest! {
         #[test]

@@ -225,3 +225,58 @@ test_that("Bayesian functions provide reasonable prior widths", {
   expect_true(all(cv > 0.1))  # At least 10% CV
   expect_true(all(cv < 1.0))  # Less than 100% CV
 })
+
+test_that("Deterministic bootstrap flows end-to-end into sm_to_priors, brms, and stan", {
+  expect_true(sm_rust_backend_available())
+
+  depths <- seq(2, 80, by = 2)
+  noise <- 0.8 * sin(seq_along(depths) * 0.7) + 0.4 * cos(seq_along(depths) * 1.9)
+  obs_asc <- 10 + 30 * sm_shape_sigmoid(depths, c(25, 55), ascending = TRUE) + noise
+
+  boot_1 <- sm_optim_bootstrap(
+    observed = obs_asc,
+    depths = depths,
+    initial_params = c(25, 55),
+    shape_family = "sigmoid",
+    method = "parametric",
+    n_bootstrap = 8L,
+    seed = 77L,
+    parallel = FALSE,
+    ascending = TRUE
+  )
+  boot_2 <- sm_optim_bootstrap(
+    observed = obs_asc,
+    depths = depths,
+    initial_params = c(25, 55),
+    shape_family = "sigmoid",
+    method = "parametric",
+    n_bootstrap = 8L,
+    seed = 77L,
+    parallel = FALSE,
+    ascending = TRUE
+  )
+
+  priors_1 <- sm_to_priors(boot_1, prior_sd_factor = 0.5)
+  priors_2 <- sm_to_priors(boot_2, prior_sd_factor = 0.5)
+  expect_identical(priors_1, priors_2)
+  expect_equal(priors_1$parameters, c("param_1", "param_2"))
+  expect_equal(priors_1$distribution, "normal")
+  expect_equal(priors_1$location, colMeans(boot_1$param_samples), tolerance = 1e-12)
+  expected_scale <- pmax(apply(boot_1$param_samples, 2, sd), 0.01) * 0.5
+  expect_equal(priors_1$scale, expected_scale, tolerance = 1e-12)
+
+  brms_1 <- sm_to_brms_priors(boot_1, prior_sd_factor = 0.5)
+  brms_2 <- sm_to_brms_priors(boot_2, prior_sd_factor = 0.5)
+  expect_identical(brms_1, brms_2)
+  expect_length(brms_1, 2)
+  expect_match(brms_1[1], "prior\\(normal\\([^,]+, [^)]+\\), coef = 'b_param_1'\\)")
+  expect_match(brms_1[2], "prior\\(normal\\([^,]+, [^)]+\\), coef = 'b_param_2'\\)")
+
+  stan_1 <- sm_to_stan_priors(boot_1, prior_sd_factor = 0.5, param_names = c("start_depth", "end_depth"))
+  stan_2 <- sm_to_stan_priors(boot_2, prior_sd_factor = 0.5, param_names = c("start_depth", "end_depth"))
+  expect_identical(stan_1, stan_2)
+  stan_lines <- strsplit(stan_1, "\n")[[1]]
+  expect_length(stan_lines, 2)
+  expect_match(stan_lines[1], "^start_depth ~ normal\\([^,]+, [^)]+\\);$")
+  expect_match(stan_lines[2], "^end_depth ~ normal\\([^,]+, [^)]+\\);$")
+})

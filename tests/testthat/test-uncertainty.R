@@ -1,6 +1,8 @@
 # Tests for Uncertainty Quantification Methods
 # Tests all three methods: Hessian, Fisher, and Jackknife
 
+library(soilmotif)
+
 # Create test data with known properties
 set.seed(123)
 true_params <- c(50, 100)
@@ -124,5 +126,185 @@ test_that("Invalid uncertainty method is rejected", {
   expect_error(
     sm_optim(clay_data, true_params, use_rust = TRUE, uncertainty_method = "invalid_method"),
     "Invalid uncertainty_method"
+  )
+})
+
+test_that("Hessian, Fisher, and Jackknife uncertainty outputs pass sanity checks", {
+  depths <- seq(2, 60, by = 2)
+  noise <- 0.8 * sin(seq_along(depths) * 0.7) + 0.4 * cos(seq_along(depths) * 1.9)
+  obs <- 10 + 30 * sm_shape_sigmoid(depths, c(20, 40), ascending = TRUE) + noise
+
+  for (method in c("hessian", "fisher", "jackknife")) {
+    fit <- sm_optim(
+      obs, c(18, 42),
+      depths = depths,
+      use_rust = TRUE,
+      uncertainty_method = method
+    )
+
+    expect_true(fit$converged)
+    expect_equal(fit$uncertainty_method, method)
+    expect_length(fit$params, 2)
+    expect_true(all(is.finite(fit$params)))
+
+    expect_length(fit$std_errors, 2)
+    expect_true(all(is.finite(fit$std_errors)))
+    if (method == "jackknife") {
+      expect_true(all(fit$std_errors >= 0))
+    } else {
+      expect_true(all(fit$std_errors > 0))
+    }
+
+    expect_equal(dim(fit$cov_matrix), c(2, 2))
+    expect_true(all(is.finite(fit$cov_matrix)))
+    expect_equal(fit$cov_matrix[1, 2], fit$cov_matrix[2, 1], tolerance = 1e-10)
+    expect_equal(diag(fit$cov_matrix), fit$std_errors^2, tolerance = 1e-10)
+
+    expect_equal(dim(fit$correlations), c(2, 2))
+    expect_true(all(is.finite(fit$correlations)))
+    expect_equal(diag(fit$correlations), c(1, 1), tolerance = 1e-10)
+    expect_equal(fit$correlations[1, 2], fit$correlations[2, 1], tolerance = 1e-10)
+    expect_true(fit$correlations[1, 2] >= -1 && fit$correlations[1, 2] <= 1)
+  }
+})
+
+test_that("sm_optim_bootstrap is repeatable across parametric, sieve, and block with fixed seed", {
+  expect_true(sm_rust_backend_available())
+
+  depths <- seq(2, 80, by = 2)
+  noise <- 0.8 * sin(seq_along(depths) * 0.7) + 0.4 * cos(seq_along(depths) * 1.9)
+  obs <- 10 + 30 * sm_shape_sigmoid(depths, c(25, 55), ascending = FALSE) + noise
+
+  for (method in c("parametric", "sieve", "block")) {
+    b_seq_1 <- sm_optim_bootstrap(
+      observed = obs,
+      depths = depths,
+      initial_params = c(25, 55),
+      shape_family = "wetting_front",
+      method = method,
+      n_bootstrap = 8L,
+      seed = 42L,
+      parallel = FALSE
+    )
+    b_seq_2 <- sm_optim_bootstrap(
+      observed = obs,
+      depths = depths,
+      initial_params = c(25, 55),
+      shape_family = "wetting_front",
+      method = method,
+      n_bootstrap = 8L,
+      seed = 42L,
+      parallel = FALSE
+    )
+    b_par <- sm_optim_bootstrap(
+      observed = obs,
+      depths = depths,
+      initial_params = c(25, 55),
+      shape_family = "wetting_front",
+      method = method,
+      n_bootstrap = 8L,
+      seed = 42L,
+      parallel = TRUE
+    )
+
+    expect_s3_class(b_seq_1, "bootstrap_result")
+    expect_equal(b_seq_1$settings$method_used, method)
+    expect_false(b_seq_1$settings$ascending)
+    expect_equal(b_seq_1$n_successful, 8L)
+    expect_equal(b_seq_1$n_failed, 0L)
+    expect_equal(dim(b_seq_1$param_samples), c(8L, 2L))
+    expect_true(all(is.finite(b_seq_1$param_samples)))
+
+    expect_equal(b_seq_1$param_samples, b_seq_2$param_samples, tolerance = 1e-12)
+    expect_equal(b_seq_1$rmse_samples, b_seq_2$rmse_samples, tolerance = 1e-12)
+    expect_equal(b_seq_1$r2_samples, b_seq_2$r2_samples, tolerance = 1e-12)
+    expect_equal(b_seq_1$aic_samples, b_seq_2$aic_samples, tolerance = 1e-12)
+    expect_equal(b_seq_1$failed_indices, b_seq_2$failed_indices)
+
+    expect_equal(b_seq_1$param_samples, b_par$param_samples, tolerance = 1e-12)
+    expect_equal(b_seq_1$rmse_samples, b_par$rmse_samples, tolerance = 1e-12)
+    expect_equal(b_seq_1$r2_samples, b_par$r2_samples, tolerance = 1e-12)
+    expect_equal(b_seq_1$aic_samples, b_par$aic_samples, tolerance = 1e-12)
+
+    if (method == "sieve") {
+      expect_true(is.finite(b_seq_1$ar1_coef))
+      expect_true(abs(b_seq_1$ar1_coef) < 1)
+      expect_true(is.finite(b_seq_1$ar1_sigma2) && b_seq_1$ar1_sigma2 > 0)
+      expect_equal(b_seq_1$ar1_coef, b_seq_2$ar1_coef, tolerance = 1e-12)
+      expect_equal(b_seq_1$ar1_sigma2, b_seq_2$ar1_sigma2, tolerance = 1e-12)
+    } else {
+      expect_true(is.na(b_seq_1$ar1_coef))
+      expect_true(is.na(b_seq_1$ar1_sigma2))
+    }
+  }
+})
+
+test_that("sm_optim_bootstrap plumbs ascending and preserves FALSE default", {
+  expect_true(sm_rust_backend_available())
+
+  depths <- seq(2, 80, by = 2)
+  noise <- 0.6 * sin(seq_along(depths) * 0.7) + 0.3 * cos(seq_along(depths) * 1.9)
+  obs_asc <- 10 + 30 * sm_shape_sigmoid(depths, c(25, 55), ascending = TRUE) + noise
+  obs_desc <- 10 + 30 * sm_shape_sigmoid(depths, c(25, 55), ascending = FALSE) + noise
+
+  boot_asc <- sm_optim_bootstrap(
+    observed = obs_asc,
+    depths = depths,
+    initial_params = c(25, 55),
+    shape_family = "wetting_front",
+    method = "parametric",
+    n_bootstrap = 8L,
+    seed = 101L,
+    parallel = FALSE,
+    ascending = TRUE
+  )
+  boot_asc_wrong_dir <- sm_optim_bootstrap(
+    observed = obs_asc,
+    depths = depths,
+    initial_params = c(25, 55),
+    shape_family = "wetting_front",
+    method = "parametric",
+    n_bootstrap = 8L,
+    seed = 101L,
+    parallel = FALSE
+  )
+
+  expect_true(boot_asc$settings$ascending)
+  expect_false(boot_asc_wrong_dir$settings$ascending)
+  expect_lt(mean(boot_asc$rmse_samples), 2.0)
+  expect_gt(mean(boot_asc_wrong_dir$rmse_samples), mean(boot_asc$rmse_samples))
+  expect_false(isTRUE(all.equal(boot_asc$param_samples, boot_asc_wrong_dir$param_samples)))
+
+  boot_desc_default <- sm_optim_bootstrap(
+    observed = obs_desc,
+    depths = depths,
+    initial_params = c(25, 55),
+    shape_family = "wetting_front",
+    method = "parametric",
+    n_bootstrap = 8L,
+    seed = 101L,
+    parallel = FALSE
+  )
+  boot_desc_false <- sm_optim_bootstrap(
+    observed = obs_desc,
+    depths = depths,
+    initial_params = c(25, 55),
+    shape_family = "wetting_front",
+    method = "parametric",
+    n_bootstrap = 8L,
+    seed = 101L,
+    parallel = FALSE,
+    ascending = FALSE
+  )
+  expect_equal(boot_desc_default$param_samples, boot_desc_false$param_samples, tolerance = 1e-12)
+  expect_lt(mean(boot_desc_default$rmse_samples), 2.0)
+
+  expect_error(
+    sm_optim_bootstrap(obs_asc, depths, c(25, 55), "wetting_front", n_bootstrap = 4L, ascending = NA),
+    "ascending must be a single logical value"
+  )
+  expect_error(
+    sm_optim_bootstrap(obs_asc, depths, c(25, 55), "wetting_front", n_bootstrap = 4L, ascending = "TRUE"),
+    "ascending must be a single logical value"
   )
 })

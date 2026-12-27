@@ -11,5 +11,10 @@ High-performance optimization and analysis of soil depth functions.
 \author{
 \strong{Maintainer}: Andrew Brown \email{brown.andrewg@gmail.com}
 
+Authors:
+\itemize{
+  \item Andrew Brown \email{brown.andrewg@gmail.com}
+}
+
 }
 \keyword{internal}

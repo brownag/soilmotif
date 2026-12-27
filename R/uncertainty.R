@@ -18,7 +18,7 @@
 #' @param method Character string specifying bootstrap method: "auto" (default, select based on data size),
 #'   "parametric" (resample residuals independently), "sieve" (AR(1) model-based resampling),
 #'   or "block" (block bootstrap preserving autocorrelation)
-#' @param sieve_threshold Integer threshold for automatic method selection (default: 20).
+#' @param sieve_threshold Integer threshold for automatic method selection (default: 10000).
 #'   If method="auto", uses parametric if length(observed) <= sieve_threshold, else sieve
 #' @param seed Integer seed for reproducible results, or NULL for random (default: NULL)
 #' @param fallback_strategy Character string for fallback behavior ("auto", "explicit", "strict").
@@ -27,6 +27,8 @@
 #'   If TRUE and method="auto", falls back on AR(1) failure; if FALSE, errors (default: FALSE)
 #' @param max_retries Integer maximum retries per optimization (default: 3)
 #' @param parallel Logical whether to use parallel processing (default: TRUE)
+#' @param ascending Logical indicating whether the modeled profile increases with depth
+#'   (default: FALSE for backward compatibility)
 #'
 #' @return A list with class "bootstrap_result" containing:
 #'   \item{param_samples}{Matrix of parameter samples (n_successful x n_params)}
@@ -71,6 +73,9 @@
 #' When method="sieve":
 #' - Always attempts sieve bootstrap
 #' - Errors if AR(1) fitting fails (fallback_strategy is ignored)
+#'
+#' When method="block":
+#' - Always uses block bootstrap with contiguous residual blocks
 #'
 #' @examples
 #' \dontrun{
@@ -127,14 +132,15 @@ sm_optim_bootstrap <- function(
   fallback_strategy = c("auto", "explicit", "strict"),
   strict = FALSE,
   max_retries = 3L,
-  parallel = TRUE
+  parallel = TRUE,
+  ascending = FALSE
 ) {
   # Input validation FIRST (before match.arg)
   .validate_bootstrap_inputs(
     observed, depths, initial_params, shape_family,
     objective, optimizer, n_bootstrap, seed,
     fallback_strategy, max_retries, parallel,
-    method, sieve_threshold, strict
+    method, sieve_threshold, strict, ascending
   )
 
   # Then match and validate method parameter
@@ -187,10 +193,11 @@ sm_optim_bootstrap <- function(
     n_bootstrap = as.integer(n_bootstrap),
     seed = if (is.null(seed)) -1L else as.integer(seed),
     fallback = as.integer(use_fallback),
-    method = method_to_use,  # Pass the method to use: "parametric" or "sieve"
+    method = method_to_use,  # Pass the method to use: "parametric", "sieve", or "block"
     sieve_threshold = as.integer(sieve_threshold),
     max_retries = as.integer(max_retries),
-    parallel = as.integer(parallel)  # Convert boolean to integer (0 or 1)
+    parallel = as.integer(parallel),  # Convert boolean to integer (0 or 1)
+    ascending = as.logical(ascending)
   )
 
   # Call the Rust bootstrap engine with simplified signature
@@ -221,6 +228,7 @@ sm_optim_bootstrap <- function(
     strict = strict,
     max_retries = max_retries,
     parallel = parallel,
+    ascending = ascending,
     call = match.call()
   )
 
@@ -245,7 +253,8 @@ sm_optim_bootstrap <- function(
   observed, depths, initial_params, shape_family,
   objective, optimizer, n_bootstrap, seed,
   fallback_strategy, max_retries, parallel,
-  method = "auto", sieve_threshold = 20L, strict = FALSE
+  method = "auto", sieve_threshold = 10000L, strict = FALSE,
+  ascending = FALSE
 ) {
   # Basic type checks
   if (!is.numeric(observed) || !is.vector(observed)) {
@@ -314,6 +323,9 @@ sm_optim_bootstrap <- function(
   }
   if (!is.logical(parallel) || length(parallel) != 1) {
     stop("parallel must be a single logical value")
+  }
+  if (!is.logical(ascending) || length(ascending) != 1 || is.na(ascending)) {
+    stop("ascending must be a single logical value")
   }
 
   # Value checks
@@ -554,7 +566,7 @@ print.bootstrap_result <- function(x, ...) {
 #' Provides detailed statistical summaries of bootstrap results including parameter
 #' statistics (mean, SD, confidence intervals, range) and diagnostic statistics
 #' (RMSE, R^2, AIC). Displays failed sample indices if any failures occurred.
-#' Shows bootstrap method (parametric or sieve) and AR(1) coefficient if applicable.
+#' Shows bootstrap method (parametric, sieve, or block) and AR(1) coefficient if applicable.
 #'
 #' @param object A bootstrap_result object (returned from sm_optim_bootstrap)
 #' @param ... Additional arguments passed to summary methods (currently unused)

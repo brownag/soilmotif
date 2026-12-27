@@ -373,9 +373,11 @@ fn optimize_with_uncertainty_rust(
     let failure = |e: String| -> savvy::Result<Sexp> {
         named_list(vec![
             ("params", reals(init)?),
-            ("std_errors", OwnedIntegerSexp::new(0)?.into()),
+            ("std_errors", reals(&[])?),
             ("cov_matrix", NullSexp.into()),
             ("correlations", NullSexp.into()),
+            ("converged", logical(false)?),
+            ("final_cost", real(f64::NAN)?),
             ("error", string(&e)?),
         ])
     };
@@ -423,7 +425,8 @@ fn optimize_with_uncertainty_rust(
 ///
 /// `config` is a named list: shape_type, objective_name, optimizer_name,
 /// n_bootstrap, seed (negative = random), fallback, method
-/// ("parametric", "sieve" or "block"), max_retries, parallel.
+/// ("parametric", "sieve" or "block"), max_retries, parallel,
+/// ascending (optional, default false).
 ///
 /// @keywords internal
 #[savvy]
@@ -442,6 +445,7 @@ fn bootstrap_engine_rust(
     let mut method = "parametric".to_string();
     let mut max_retries = 3usize;
     let mut parallel = false;
+    let mut ascending = false;
 
     // Bad types are ignored (defaults kept), as in the legacy wrapper.
     fn flag(v: Sexp) -> Option<bool> {
@@ -503,6 +507,11 @@ fn bootstrap_engine_rust(
                     parallel = v;
                 }
             }
+            "ascending" => {
+                if let Some(v) = flag(value) {
+                    ascending = v;
+                }
+            }
             _ => {}
         }
     }
@@ -521,6 +530,7 @@ fn bootstrap_engine_rust(
             dep,
             init,
             &shape_type,
+            ascending,
             &objective_name,
             &optimizer_name,
             n_bootstrap,
@@ -535,6 +545,7 @@ fn bootstrap_engine_rust(
             dep,
             init,
             &shape_type,
+            ascending,
             &objective_name,
             &optimizer_name,
             n_bootstrap,
@@ -549,6 +560,7 @@ fn bootstrap_engine_rust(
             dep,
             init,
             &shape_type,
+            ascending,
             &objective_name,
             &optimizer_name,
             n_bootstrap,

@@ -16,7 +16,8 @@ pub use ffi::{
 };
 pub use input::{horizons_to_csr, CsrBatch, IdColumn};
 pub use output::{
-    eval_to_record_batch, fit_batch, fit_to_record_batch, stock_to_record_batch, FitBatch,
+    eval_to_record_batch, fit_batch, fit_to_record_batch, interval_mean_to_record_batch,
+    stock_to_record_batch, FitBatch,
 };
 
 /// Error returned when validating Arrow inputs or running core CSR kernels.

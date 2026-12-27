@@ -376,6 +376,58 @@ pub fn eval_to_record_batch(
     )?)
 }
 
+/// Analytical spline mean over each `(z_top, z_bottom)` interval for every
+/// profile in `fit`, exported as a `RecordBatch` with schema
+/// `(id, z_top, z_bottom, value)`.
+///
+/// Rows are profile-major then interval order. Intervals that are invalid or
+/// extend outside a profile's fitted extent produce non-null `f64::NAN`.
+pub fn interval_mean_to_record_batch(
+    fit: &FitBatch<'_>,
+    intervals: &[(f64, f64)],
+) -> Result<RecordBatch, ArrowAdapterError> {
+    let n = fit.n_profiles();
+    let m = intervals.len();
+    let total = n.checked_mul(m).ok_or_else(|| {
+        ArrowAdapterError::from_csr(
+            soilmotif_core::csr::CsrError {
+                kind: soilmotif_core::csr::CsrErrorKind::OutputCapacityExceeded,
+                profile: 0,
+            },
+            None,
+            None,
+        )
+    })?;
+
+    let mut values = vec![0.0f64; total];
+    core_csr::interval_mean_csr(&fit.as_fit_ref(), intervals, &mut values)
+        .map_err(|e| ArrowAdapterError::from_csr(e, None, None))?;
+
+    let id_col = fit
+        .ids
+        .repeat_for_profiles(&fit.profile_rows, std::iter::repeat_n(m, n));
+    let mut z_top = Vec::with_capacity(total);
+    let mut z_bottom = Vec::with_capacity(total);
+    for _ in 0..n {
+        for &(top, bottom) in intervals {
+            z_top.push(top);
+            z_bottom.push(bottom);
+        }
+    }
+
+    let schema = Schema::new(vec![
+        Field::new("id", fit.ids.data_type(), false),
+        f64_field("z_top"),
+        f64_field("z_bottom"),
+        f64_field("value"),
+    ]);
+
+    Ok(RecordBatch::try_new(
+        Arc::new(schema),
+        vec![id_col, f64_col(z_top), f64_col(z_bottom), f64_col(values)],
+    )?)
+}
+
 /// Integrate carbon stock (Mg C/ha) over `[z_top, z_bottom]` cm for every
 /// profile in `csr` and export as a `RecordBatch` with schema
 /// `(id, z_top, z_bottom, stock)`.

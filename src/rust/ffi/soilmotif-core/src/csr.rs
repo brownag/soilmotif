@@ -9,7 +9,8 @@
 use crate::integrate::{stock_mass_space, IntegrationError};
 use crate::mapping::{depth_to_mass, horizon_mass, MappingError};
 use crate::spline::{
-    evaluate, fit_equal_area_quad_gapped, fit_equal_area_quad_gapped_with_weights, SoilMotifError,
+    evaluate, fit_equal_area_quad_gapped, fit_equal_area_quad_gapped_with_weights, interval_mean,
+    SoilMotifError,
 };
 use crate::{ClampPolicy, QuadCoeffs, SplineFidelity};
 
@@ -423,6 +424,37 @@ pub fn interval_means_csr(
     Ok(())
 }
 
+/// Analytical mean of the fitted spline over each `(z_top, z_bottom)` interval.
+///
+/// Output is profile-major: `out[i * intervals.len() + j]` is profile `i`'s
+/// mean over interval `j`. Intervals that are invalid or extend outside a
+/// profile's fitted extent yield `f64::NAN`. Caller must supply
+/// `out.len() >= fit.n_profiles() * intervals.len()`.
+pub fn interval_mean_csr(
+    fit: &FitRef<'_>,
+    intervals: &[(f64, f64)],
+    out: &mut [f64],
+) -> Result<(), CsrError> {
+    fit.validate()?;
+    let n_profiles = fit.n_profiles();
+    let required = n_profiles
+        .checked_mul(intervals.len())
+        .ok_or_else(|| err(CsrErrorKind::OutputCapacityExceeded, 0))?;
+    if out.len() < required {
+        return Err(err(CsrErrorKind::OutputCapacityExceeded, 0));
+    }
+
+    for i in 0..n_profiles {
+        let (s, b) = fit.profile(i);
+        let row = i * intervals.len();
+        for (j, &(z_top, z_bottom)) in intervals.iter().enumerate() {
+            out[row + j] = interval_mean(s, b, z_top, z_bottom)
+                .map_err(|e| err(CsrErrorKind::Spline(e), i))?;
+        }
+    }
+    Ok(())
+}
+
 fn precheck_stock(
     csr: &CsrRef<'_>,
     lambda: &[f64],
@@ -560,4 +592,66 @@ fn stock_profiles(
             .map_err(|e| err(CsrErrorKind::Integration(e), i))?;
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn two_profile_fit() -> (Vec<QuadCoeffs>, Vec<f32>, Vec<usize>) {
+        let segments = vec![
+            QuadCoeffs {
+                c0: 2.0,
+                c1: 0.0,
+                c2: 0.0,
+            },
+            QuadCoeffs {
+                c0: 4.0,
+                c1: 0.0,
+                c2: 0.0,
+            },
+        ];
+        let bounds = vec![0.0, 10.0, 0.0, 10.0];
+        let seg_offsets = vec![0, 1, 2];
+        (segments, bounds, seg_offsets)
+    }
+
+    #[test]
+    fn interval_mean_csr_is_profile_major_and_masks_out_of_extent() {
+        let (segments, bounds, seg_offsets) = two_profile_fit();
+        let fit = FitRef {
+            segments: &segments,
+            bounds: &bounds,
+            seg_offsets: &seg_offsets,
+        };
+        let intervals = [(2.0, 4.0), (-1.0, 5.0), (10.0, 12.0)];
+        let mut out = vec![0.0; 6];
+        interval_mean_csr(&fit, &intervals, &mut out).unwrap();
+        assert_eq!(out[0], 2.0);
+        assert!(out[1].is_nan());
+        assert!(out[2].is_nan());
+        assert_eq!(out[3], 4.0);
+        assert!(out[4].is_nan());
+        assert!(out[5].is_nan());
+    }
+
+    #[test]
+    fn interval_mean_csr_validates_capacity_and_handles_empty_intervals() {
+        let (segments, bounds, seg_offsets) = two_profile_fit();
+        let fit = FitRef {
+            segments: &segments,
+            bounds: &bounds,
+            seg_offsets: &seg_offsets,
+        };
+        let mut tiny = vec![0.0; 1];
+        assert_eq!(
+            interval_mean_csr(&fit, &[(0.0, 5.0), (5.0, 10.0)], &mut tiny),
+            Err(CsrError {
+                kind: CsrErrorKind::OutputCapacityExceeded,
+                profile: 0
+            })
+        );
+        let mut empty_out: [f64; 0] = [];
+        interval_mean_csr(&fit, &[], &mut empty_out).unwrap();
+    }
 }

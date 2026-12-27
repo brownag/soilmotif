@@ -18,7 +18,8 @@ sm_optim_bootstrap(
   fallback_strategy = c("auto", "explicit", "strict"),
   strict = FALSE,
   max_retries = 3L,
-  parallel = TRUE
+  parallel = TRUE,
+  ascending = FALSE
 )
 }
 \arguments{
@@ -41,7 +42,7 @@ sm_optim_bootstrap(
 "parametric" (resample residuals independently), "sieve" (AR(1) model-based resampling),
 or "block" (block bootstrap preserving autocorrelation)}
 
-\item{sieve_threshold}{Integer threshold for automatic method selection (default: 20).
+\item{sieve_threshold}{Integer threshold for automatic method selection (default: 10000).
 If method="auto", uses parametric if length(observed) <= sieve_threshold, else sieve}
 
 \item{seed}{Integer seed for reproducible results, or NULL for random (default: NULL)}
@@ -55,6 +56,9 @@ If TRUE and method="auto", falls back on AR(1) failure; if FALSE, errors (defaul
 \item{max_retries}{Integer maximum retries per optimization (default: 3)}
 
 \item{parallel}{Logical whether to use parallel processing (default: TRUE)}
+
+\item{ascending}{Logical indicating whether the modeled profile increases with depth
+(default: FALSE for backward compatibility)}
 }
 \value{
 A list with class "bootstrap_result" containing:
@@ -114,6 +118,11 @@ When method="sieve":
 \itemize{
 \item Always attempts sieve bootstrap
 \item Errors if AR(1) fitting fails (fallback_strategy is ignored)
+}
+
+When method="block":
+\itemize{
+\item Always uses block bootstrap with contiguous residual blocks
 }
 }
 }

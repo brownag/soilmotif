@@ -12,7 +12,6 @@ Depends: R (>= 4.1.0)
 SystemRequirements: Cargo (Rust's package manager), rustc (>= 1.81);
     optional Arrow support requires rustc (>= 1.89) and SAVVY_FEATURES=arrow
     at installation.
-RoxygenNote: 7.3.3
 Roxygen: list(markdown = TRUE)
 Imports: 
     graphics,
@@ -33,3 +32,4 @@ Suggests:
     rmarkdown
 Config/testthat/edition: 3
 VignetteBuilder: knitr
+Config/roxygen2/version: 8.1.2

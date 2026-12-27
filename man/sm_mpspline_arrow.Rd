@@ -20,7 +20,7 @@ A nanoarrow array stream with one row per fitted spline segment.
 The columns are \code{id} (same type as the input), \code{seg_top}, \code{seg_bottom},
 \code{c0}, \code{c1}, and \code{c2} (double). The caller can consume it with
 \code{\link[nanoarrow:convert_array_stream]{nanoarrow::convert_array_stream()}} or release it explicitly with
-\code{\link[nanoarrow:nanoarrow_pointer_is_valid]{nanoarrow::nanoarrow_pointer_release()}}.
+\code{\link[nanoarrow:nanoarrow_pointer_release]{nanoarrow::nanoarrow_pointer_release()}}.
 }
 \description{
 Fits unweighted equal-area splines with the same smoothing parameter for

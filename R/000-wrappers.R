@@ -51,7 +51,8 @@ NULL
 #'
 #' `config` is a named list: shape_type, objective_name, optimizer_name,
 #' n_bootstrap, seed (negative = random), fallback, method
-#' ("parametric", "sieve" or "block"), max_retries, parallel.
+#' ("parametric", "sieve" or "block"), max_retries, parallel,
+#' ascending (optional, default false).
 #'
 #' @keywords internal
 `bootstrap_engine_rust` <- function(`observed`, `depths`, `initial_params`, `config`) {
