@@ -1,5 +1,8 @@
 # soilmotif 0.1.0 (Current Development)
 
+## Physical depth functions
+* Added `sm_depth_value()`, `sm_depth_mean()` and `sm_depth_integral()` for the `"constant"`, `"linear"`, `"decay"` and `"bell"` families, evaluated by the Rust backend. Parameters are named (`surface`, `slope`, `baseline`, `amplitude`, `length`, `center`, `width`, `value`). Rows with missing inputs return `NA` silently; invalid rows return `NA` with one warning per call.
+
 ## Scaling methods and Rust backend cleanup
 * Added `scale_method = c("proportional", "anchored")` to `sm_motif()` and `sm_optim()` (preserving `"proportional"` as the default and mapping `"anchored"` to min/max shape normalization) and removed the duplicate `sm_optim()` definition in `R/fit.R`.
 * Trimmed the Rust backend (`soilmotif-r` synced from `soilmotif-rs`): moved CSR spline/stock kernels into `soilmotif-core`, routed legacy shape/objective evaluations through `soilmotif-core`, removed unreachable legacy code, and dropped `nalgebra`, `serde`, and `argmin` default features from vendored dependencies.
