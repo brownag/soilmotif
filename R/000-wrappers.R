@@ -64,6 +64,18 @@ NULL
   .Call(savvy_check_rust_backend__impl)
 }
 
+#' Evaluate physical depth functions for R.
+#'
+#' `quantity` is "value", "mean" or "integral"; `family` is one of
+#' "constant", "linear", "decay" or "bell"; `second` is NULL for "value".
+#' `params` is a list of numeric vectors in core order. Returns
+#' `list(values, invalid)`.
+#'
+#' @keywords internal
+`depth_function_rust` <- function(`quantity`, `family`, `first`, `second`, `params`) {
+  .Call(savvy_depth_function_rust__impl, `quantity`, `family`, `first`, `second`, `params`)
+}
+
 #' Fuzzy k-means clustering.
 #'
 #' @param data Data matrix (n_samples x n_features)

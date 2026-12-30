@@ -9,12 +9,14 @@
 //! - `batch`: sequential batch processing
 //! - `uncertainty`, `horizons`: bootstrap and boundary detection
 //! - `mpspline`: CSR spline and stock bindings
+//! - `depth_functions`: physical depth-function rows (values, means, integrals)
 
 #![warn(dead_code)]
 
 #[cfg(feature = "arrow")]
 mod arrow;
 pub mod batch;
+pub mod depth_functions;
 pub mod horizons;
 pub mod mpspline;
 pub mod objective;

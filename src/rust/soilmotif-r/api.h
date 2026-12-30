@@ -1,6 +1,7 @@
 SEXP savvy_batch_optimize_profiles_rust__ffi(SEXP c_arg__profiles_list, SEXP c_arg__params_list, SEXP c_arg__x, SEXP c_arg__shape_type, SEXP c_arg__ascending, SEXP c_arg__objective_type);
 SEXP savvy_bootstrap_engine_rust__ffi(SEXP c_arg__observed, SEXP c_arg__depths, SEXP c_arg__initial_params, SEXP c_arg__config);
 SEXP savvy_check_rust_backend__ffi(void);
+SEXP savvy_depth_function_rust__ffi(SEXP c_arg__quantity, SEXP c_arg__family, SEXP c_arg__first, SEXP c_arg__second, SEXP c_arg__params);
 SEXP savvy_fuzzy_kmeans_rust__ffi(SEXP c_arg__data, SEXP c_arg__k, SEXP c_arg__m, SEXP c_arg__max_iter, SEXP c_arg__tol, SEXP c_arg__centers_init);
 SEXP savvy_mahalanobis_boundary_detection_rust__ffi(SEXP c_arg__element_matrix, SEXP c_arg__depths, SEXP c_arg__window_size);
 SEXP savvy_mpspline_eval_csr_rust__ffi(SEXP c_arg__c0, SEXP c_arg__c1, SEXP c_arg__c2, SEXP c_arg__bounds, SEXP c_arg__seg_offsets, SEXP c_arg__depths, SEXP c_arg__breaks, SEXP c_arg__vlow, SEXP c_arg__vhigh);

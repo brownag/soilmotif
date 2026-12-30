@@ -54,6 +54,11 @@ SEXP savvy_check_rust_backend__impl(void) {
     return handle_result(res);
 }
 
+SEXP savvy_depth_function_rust__impl(SEXP c_arg__quantity, SEXP c_arg__family, SEXP c_arg__first, SEXP c_arg__second, SEXP c_arg__params) {
+    SEXP res = savvy_depth_function_rust__ffi(c_arg__quantity, c_arg__family, c_arg__first, c_arg__second, c_arg__params);
+    return handle_result(res);
+}
+
 SEXP savvy_fuzzy_kmeans_rust__impl(SEXP c_arg__data, SEXP c_arg__k, SEXP c_arg__m, SEXP c_arg__max_iter, SEXP c_arg__tol, SEXP c_arg__centers_init) {
     SEXP res = savvy_fuzzy_kmeans_rust__ffi(c_arg__data, c_arg__k, c_arg__m, c_arg__max_iter, c_arg__tol, c_arg__centers_init);
     return handle_result(res);
@@ -159,6 +164,7 @@ static const R_CallMethodDef CallEntries[] = {
     {"savvy_batch_optimize_profiles_rust__impl", (DL_FUNC) &savvy_batch_optimize_profiles_rust__impl, 6},
     {"savvy_bootstrap_engine_rust__impl", (DL_FUNC) &savvy_bootstrap_engine_rust__impl, 4},
     {"savvy_check_rust_backend__impl", (DL_FUNC) &savvy_check_rust_backend__impl, 0},
+    {"savvy_depth_function_rust__impl", (DL_FUNC) &savvy_depth_function_rust__impl, 5},
     {"savvy_fuzzy_kmeans_rust__impl", (DL_FUNC) &savvy_fuzzy_kmeans_rust__impl, 6},
     {"savvy_mahalanobis_boundary_detection_rust__impl", (DL_FUNC) &savvy_mahalanobis_boundary_detection_rust__impl, 3},
     {"savvy_mpspline_eval_csr_rust__impl", (DL_FUNC) &savvy_mpspline_eval_csr_rust__impl, 9},
