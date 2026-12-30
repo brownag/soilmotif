@@ -60,7 +60,8 @@ a row gives \code{NA} when any limit or parameter is infinite, \code{top > botto
 or \code{length} or \code{width} is zero or negative. Those invalid rows are counted
 in one warning per call. A zero-thickness interval (\code{top == bottom}) gives
 an \code{NA} mean and an integral of 0, with no warning. A valid row is the
-core result and does not depend on the other rows.
+core result and does not depend on the other rows. A valid row whose result
+overflows gives \code{Inf} or \code{NA} without a warning.
 
 Unlike \verb{sm_shape_*()}, which return dimensionless 0 to 1 shapes from
 positional parameters for one profile's depths, these functions take named

@@ -382,3 +382,137 @@ test_that("the depth-function help page examples run", {
   expect_length(sm_depth_mean("linear", top = c(0, 0), bottom = c(30, 30),
                               params = data.frame(surface = c(10, 20), slope = c(-0.1, 0))), 2L)
 })
+
+test_that("zero-length arguments give numeric(0) with no warning, for all three functions", {
+  for (family in depth_families) {
+    base <- depth_base_params[[family]]
+    empty_p <- lapply(base, function(v) numeric(0))
+    for (q in depth_quantities) {
+      r <- depth_capture(depth_run(q, family, numeric(0), numeric(0), empty_p))
+      expect_identical(r$value, numeric(0), label = paste(family, q, "all zero"))
+      expect_length(r$msgs, 0L)
+      if (q != "value") {
+        r <- depth_capture(depth_run(q, family, numeric(0), 30, base))
+        expect_identical(r$value, numeric(0), label = paste(family, q, "top zero"))
+        expect_length(r$msgs, 0L)
+        r <- depth_capture(depth_run(q, family, 10, numeric(0), base))
+        expect_identical(r$value, numeric(0), label = paste(family, q, "bottom zero"))
+        expect_length(r$msgs, 0L)
+      } else {
+        r <- depth_capture(depth_run(q, family, numeric(0), NULL, base))
+        expect_identical(r$value, numeric(0), label = paste(family, q, "depth zero"))
+        expect_length(r$msgs, 0L)
+      }
+      for (nm in names(base)) {
+        p <- base
+        p[[nm]] <- numeric(0)
+        r <- depth_capture(depth_run(q, family, 10, 30, p))
+        expect_identical(r$value, numeric(0), label = paste(family, q, nm, "zero"))
+        expect_length(r$msgs, 0L)
+      }
+    }
+  }
+})
+
+test_that("zero length mixed with length above one is an error, for all three functions", {
+  for (family in depth_families) {
+    base <- depth_base_params[[family]]
+    for (q in depth_quantities) {
+      if (q == "value") {
+        expect_error(depth_run(q, family, numeric(0), NULL, lapply(base, function(v) c(v, v))),
+                     "lengths", label = paste(family, q, "zero depth"))
+      } else {
+        expect_error(depth_run(q, family, numeric(0), c(30, 40), base),
+                     "lengths", label = paste(family, q, "zero top"))
+        expect_error(depth_run(q, family, c(10, 20), numeric(0), base),
+                     "lengths", label = paste(family, q, "zero bottom"))
+      }
+      for (nm in names(base)) {
+        p <- base
+        p[[nm]] <- c(1, 2)
+        expect_error(depth_run(q, family, numeric(0), if (q != "value") 30, p),
+                     "lengths", label = paste(family, q, nm, "zero mixed"))
+      }
+    }
+  }
+})
+
+test_that("incompatible argument lengths are an error, for all three functions", {
+  for (family in depth_families) {
+    base <- depth_base_params[[family]]
+    for (q in depth_quantities) {
+      if (q == "value") {
+        expect_error(depth_run(q, family, c(0, 1, 2), NULL, lapply(base, function(v) c(v, v))),
+                     "lengths", label = paste(family, q, "depth 3, params 2"))
+      } else {
+        expect_error(depth_run(q, family, c(0, 1, 2), c(10, 20), base),
+                     "lengths", label = paste(family, q, "top 3, bottom 2"))
+        expect_error(depth_run(q, family, c(0, 1, 2), c(10, 20, 30, 40), base),
+                     "lengths", label = paste(family, q, "top 3, bottom 4"))
+        expect_error(depth_run(q, family, c(0, 1, 2), c(10, 20, 30),
+                               lapply(base, function(v) c(v, v))),
+                     "lengths", label = paste(family, q, "top 3, params 2"))
+      }
+    }
+  }
+})
+
+test_that("parameter name and type errors hold for all three functions", {
+  for (family in depth_families) {
+    expected <- depth_base_params[[family]]
+    p_nms <- names(expected)
+    msg <- paste0("params for family \"", family, "\" must be named")
+    for (q in depth_quantities) {
+      expect_error(depth_run(q, family, 10, 30, expected[-1]), msg, fixed = TRUE,
+                   label = paste(family, q, "missing"))
+      expect_error(depth_run(q, family, 10, 30, c(expected, list(extra = 1))), msg, fixed = TRUE,
+                   label = paste(family, q, "extra"))
+      expect_error(depth_run(q, family, 10, 30, c(expected, list(id = "a"))),
+                   "unknown: id", fixed = TRUE, label = paste(family, q, "id column"))
+      expect_error(depth_run(q, family, 10, 30, unname(expected)),
+                   "every element of params must be named", fixed = TRUE,
+                   label = paste(family, q, "unnamed"))
+      expect_error(depth_run(q, family, 10, 30, c(expected, expected[1])),
+                   "duplicated parameter names", fixed = TRUE, label = paste(family, q, "duplicate"))
+      for (nm in p_nms) {
+        if (length(p_nms) > 1L) {
+          partial <- sub(".$", "", nm)
+          p <- expected
+          names(p)[names(p) == nm] <- partial
+          expect_error(depth_run(q, family, 10, 30, p), paste0("unknown: ", partial),
+                       fixed = TRUE, label = paste(family, q, partial, "partial"))
+        }
+        for (bad in list("a", factor("1"), TRUE)) {
+          p <- expected
+          p[[nm]] <- bad
+          expect_error(depth_run(q, family, 10, 30, p),
+                       paste0("parameter \"", nm, "\" of family \"", family, "\""),
+                       fixed = TRUE, label = paste(family, q, nm, class(bad)))
+        }
+      }
+    }
+  }
+  for (q in depth_quantities) {
+    expect_error(depth_run(q, "exponential", 10, 30, list(baseline = 2, amplitude = 3, length = 20)),
+                 "family must be one of", fixed = TRUE, label = paste(q, "exponential"))
+    expect_error(depth_run(q, "peak", 10, 30, list(baseline = 2, amplitude = 3, center = 5, width = 1)),
+                 "family must be one of", fixed = TRUE, label = paste(q, "peak"))
+  }
+})
+
+test_that("valid rows that overflow give Inf with no warning, for all three functions", {
+  huge <- 1e308
+  cases <- list(
+    linear = list(surface = huge, slope = huge),
+    decay = list(baseline = 1.7e308, amplitude = 1.7e308, length = 1e308),
+    bell = list(baseline = huge, amplitude = huge, center = 10, width = 10)
+  )
+  for (family in names(cases)) {
+    p <- cases[[family]]
+    for (q in depth_quantities) {
+      r <- depth_capture(depth_run(q, family, 10, 20, p))
+      expect_identical(r$value, Inf, label = paste(family, q))
+      expect_length(r$msgs, 0L)
+    }
+  }
+})
