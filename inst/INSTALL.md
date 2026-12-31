@@ -123,18 +123,8 @@ The following environment variables can customize the build:
 | **Windows** (x86_64) | ✅ Fully Supported | Rtools and Rust required |
 | **Windows** (i386) | ⚠️ Not Tested | May require additional configuration |
 
-## Performance Notes
-
-- **With Rust backend**: 5-10x faster optimization and batch processing
-- **Without Rust backend**: R implementations provide equivalent results, slower performance
-- **OpenBLAS tuning**: System OpenBLAS may provide additional 20-30% speedup on compatible systems
-
 ## Getting Help
 
 - **Installation issues**: File an issue at https://github.com/brownag/soilmotif/issues
 - **General questions**: See the package vignette: `vignette("fitting-motifs")`
 - **Rust backend**: See `?sm_rust_backend_available()`
-
----
-
-**Note**: The Rust backend is optional. The package includes complete R implementations of all functions. The Rust backend is primarily used for optimization and batch processing performance improvements.

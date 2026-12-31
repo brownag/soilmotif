@@ -11,7 +11,7 @@ sm_plot_CIA_WIP(
 )
 }
 \arguments{
-\item{indices_df}{data.frame from \code{weathering_indices()} with CIA and WIP}
+\item{indices_df}{data.frame from \code{sm_weathering()} with CIA and WIP}
 
 \item{color_by}{Character. Column name to use for point coloring
 (default: "depth"). Set to NULL for single color.}
@@ -43,7 +43,7 @@ mineral assemblages and parent materials.
 }
 \examples{
 \dontrun{
-weather_indices <- weathering_indices(pxrf_data)
+weather_indices <- sm_weathering(pxrf_data)
 sm_plot_CIA_WIP(weather_indices, color_by = "depth")
 }
 

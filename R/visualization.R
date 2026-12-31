@@ -10,7 +10,7 @@
 #' Creates line plots of weathering indices vs. depth, useful for identifying
 #' weathering trends and transitions in soil profiles.
 #'
-#' @param indices_df data.frame from `weathering_indices()` with depth and index columns
+#' @param indices_df data.frame from `sm_weathering()` with depth and index columns
 #' @param indices Character vector of indices to plot. If NULL, plots all available.
 #' @param facet Logical. If TRUE, creates separate panels for each index.
 #'        If FALSE (default), overlays all indices (normalized) on single plot.
@@ -39,7 +39,7 @@
 #'   Ca = rnorm(11, 50000, 5000)
 #' )
 #'
-#' weather_indices <- weathering_indices(pxrf_data)
+#' weather_indices <- sm_weathering(pxrf_data)
 #'
 #' # Plot with facets
 #' sm_plot_weathering_indices(weather_indices, facet = TRUE, main = "Weathering Profile")
@@ -161,7 +161,7 @@ sm_plot_weathering_indices <- function(indices_df,
 #' Reference lines indicate typical weathering pathways for different
 #' mineral assemblages and parent materials.
 #'
-#' @param indices_df data.frame from `weathering_indices()` with CIA and WIP
+#' @param indices_df data.frame from `sm_weathering()` with CIA and WIP
 #' @param color_by Character. Column name to use for point coloring
 #'        (default: "depth"). Set to NULL for single color.
 #' @param main Character. Plot title
@@ -181,7 +181,7 @@ sm_plot_weathering_indices <- function(indices_df,
 #'
 #' @examples
 #' \dontrun{
-#' weather_indices <- weathering_indices(pxrf_data)
+#' weather_indices <- sm_weathering(pxrf_data)
 #' sm_plot_CIA_WIP(weather_indices, color_by = "depth")
 #' }
 #'
@@ -274,7 +274,7 @@ sm_plot_CIA_WIP <- function(indices_df,
 #'
 #' Creates a heatmap showing element depletion factors across a soil depth profile.
 #'
-#' @param depletion_df data.frame from `element_depletion()` with depth, element, and depletion_factor
+#' @param depletion_df data.frame from `sm_weathering_depletion()` with depth, element, and depletion_factor
 #' @param main Character. Plot title
 #'
 #' @return Invisibly returns the input data.frame
@@ -289,7 +289,7 @@ sm_plot_CIA_WIP <- function(indices_df,
 #'
 #' @examples
 #' \dontrun{
-#' depletion_results <- element_depletion(pxrf_data)
+#' depletion_results <- sm_weathering_depletion(pxrf_data)
 #' sm_plot_element_mobility(depletion_results)
 #' }
 #'

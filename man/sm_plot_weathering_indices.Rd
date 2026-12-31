@@ -15,7 +15,7 @@ sm_plot_weathering_indices(
 )
 }
 \arguments{
-\item{indices_df}{data.frame from \code{weathering_indices()} with depth and index columns}
+\item{indices_df}{data.frame from \code{sm_weathering()} with depth and index columns}
 
 \item{indices}{Character vector of indices to plot. If NULL, plots all available.}
 
@@ -55,7 +55,7 @@ pxrf_data <- data.frame(
   Ca = rnorm(11, 50000, 5000)
 )
 
-weather_indices <- weathering_indices(pxrf_data)
+weather_indices <- sm_weathering(pxrf_data)
 
 # Plot with facets
 sm_plot_weathering_indices(weather_indices, facet = TRUE, main = "Weathering Profile")

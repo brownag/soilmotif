@@ -4,7 +4,6 @@
 # {soilmotif}
 
 <!-- badges: start -->
-
 <!-- badges: end -->
 
 The goal of {soilmotif} is to provide an easy way to fit generalized
@@ -176,6 +175,7 @@ result_param <- sm_optim_bootstrap(
   depths = 1:200,
   initial_params = c(25, 100),
   shape_family = "sigmoid",
+  ascending = TRUE,
   n_bootstrap = 100,
   method = "parametric",
   seed = 42
@@ -186,11 +186,11 @@ cat("Parametric Bootstrap Results:\n")
 cat("Param 1 (position): ",
     sprintf("%.2f +/- %.2f", result_param$summary$param_mean[1],
                             result_param$summary$param_sd[1]), "\n")
-#> Param 1 (position):  92.28 +/- 6.78
+#> Param 1 (position):  -19.70 +/- 5.30
 cat("Param 2 (steepness): ",
     sprintf("%.2f +/- %.2f", result_param$summary$param_mean[2],
                             result_param$summary$param_sd[2]), "\n")
-#> Param 2 (steepness):  2.90 +/- 6.81
+#> Param 2 (steepness):  148.68 +/- 5.63
 ```
 
 ### Block Bootstrap (Preserves Autocorrelation)
@@ -205,6 +205,7 @@ result_block <- sm_optim_bootstrap(
   depths = 1:200,
   initial_params = c(25, 100),
   shape_family = "sigmoid",
+  ascending = TRUE,
   n_bootstrap = 100,
   method = "block",
   seed = 42
@@ -215,20 +216,20 @@ cat("Block Bootstrap Results:\n")
 cat("Param 1 (position): ",
     sprintf("%.2f +/- %.2f", result_block$summary$param_mean[1],
                            result_block$summary$param_sd[1]), "\n")
-#> Param 1 (position):  92.52 +/- 16.15
+#> Param 1 (position):  -19.64 +/- 16.74
 cat("Param 2 (steepness): ",
     sprintf("%.2f +/- %.2f", result_block$summary$param_mean[2],
                            result_block$summary$param_sd[2]), "\n")
-#> Param 2 (steepness):  4.54 +/- 14.00
+#> Param 2 (steepness):  148.83 +/- 17.83
 
 # Block bootstrap typically gives wider confidence intervals due to autocorrelation
 cat("\nUncertainty Ratio (Block / Parametric):\n")
 #> 
 #> Uncertainty Ratio (Block / Parametric):
 cat("Param 1:", sprintf("%.2f", result_block$summary$param_sd[1] / result_param$summary$param_sd[1]), "\n")
-#> Param 1: 2.38
+#> Param 1: 3.16
 cat("Param 2:", sprintf("%.2f", result_block$summary$param_sd[2] / result_param$summary$param_sd[2]), "\n")
-#> Param 2: 2.06
+#> Param 2: 3.17
 ```
 
 ### Sieve Bootstrap (AR(1) Modeling)
@@ -259,6 +260,7 @@ result_sieve <- sm_optim_bootstrap(
   depths = depths_ar,
   initial_params = c(25, 100),
   shape_family = "sigmoid",
+  ascending = TRUE,
   n_bootstrap = 100,
   method = "sieve",
   seed = 42
@@ -267,13 +269,13 @@ result_sieve <- sm_optim_bootstrap(
 cat("Sieve Bootstrap Results (AR(1) data, phi = 0.7):\n")
 #> Sieve Bootstrap Results (AR(1) data, phi = 0.7):
 cat("Estimated AR(1) coefficient: ", sprintf("%.4f", result_sieve$ar1_coef), "\n")
-#> Estimated AR(1) coefficient:  0.9807
+#> Estimated AR(1) coefficient:  0.9127
 cat("Param 1: ", sprintf("%.2f +/- %.2f", result_sieve$summary$param_mean[1],
                                          result_sieve$summary$param_sd[1]), "\n")
-#> Param 1:  87.12 +/- 34.14
+#> Param 1:  18.66 +/- 3.98
 cat("Param 2: ", sprintf("%.2f +/- %.2f", result_sieve$summary$param_mean[2],
                                          result_sieve$summary$param_sd[2]), "\n")
-#> Param 2:  33.58 +/- 27.50
+#> Param 2:  105.31 +/- 3.31
 ```
 
 ### Comparison: Which Method to Use?

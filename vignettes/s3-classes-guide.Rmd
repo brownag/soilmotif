@@ -233,7 +233,7 @@ boot <- sm_optim_bootstrap(
   shape_family = "sigmoid",
   ascending = TRUE,
   n_bootstrap = 1000,
-  method = "auto",  # Auto-selects sieve for n=200
+  method = "auto",  # parametric up to `sieve_threshold` observations
   seed = 42
 )
 

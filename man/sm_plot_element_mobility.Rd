@@ -7,7 +7,7 @@
 sm_plot_element_mobility(depletion_df, main = "Element Mobility Profile")
 }
 \arguments{
-\item{depletion_df}{data.frame from \code{element_depletion()} with depth, element, and depletion_factor}
+\item{depletion_df}{data.frame from \code{sm_weathering_depletion()} with depth, element, and depletion_factor}
 
 \item{main}{Character. Plot title}
 }
@@ -29,7 +29,7 @@ Heatmap layout: Depth on y-axis, elements on x-axis.
 }
 \examples{
 \dontrun{
-depletion_results <- element_depletion(pxrf_data)
+depletion_results <- sm_weathering_depletion(pxrf_data)
 sm_plot_element_mobility(depletion_results)
 }
 
