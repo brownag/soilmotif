@@ -1372,7 +1372,7 @@ fn core_conventions_documented_deviations() {
 
 #[test]
 fn wetting_front_reversed_params_match_legacy() {
-    // Literals captured from the legacy implementation (8396bcb).
+    // Literals captured from the legacy implementation (soilmotif-rs 1d6c23c).
     let cases: [(&[f64], bool, [f64; 12]); 4] = [
         (
             &[100.0, 20.0],
