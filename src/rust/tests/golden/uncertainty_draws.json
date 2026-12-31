@@ -1,0 +1,97 @@
+{
+  "schema_version": "soilmotif.draws.v1",
+  "draw_index": [
+    0,
+    1,
+    2,
+    3,
+    4,
+    5,
+    6,
+    7
+  ],
+  "param_names": [
+    "start_depth",
+    "end_depth"
+  ],
+  "param_values": [
+    30.0,
+    70.0,
+    30.0,
+    70.0,
+    30.0,
+    70.0,
+    30.0,
+    70.0,
+    27.6,
+    70.0,
+    25.2,
+    75.6,
+    30.0,
+    70.0,
+    30.0,
+    70.0
+  ],
+  "shape_family": "wetting_front",
+  "ascending": false,
+  "obs_min": 0.95,
+  "obs_max": 5.09,
+  "scale_method": "proportional",
+  "depths": [
+    5.0,
+    13.0,
+    21.0,
+    29.0,
+    37.0,
+    45.0,
+    53.0,
+    61.0,
+    69.0,
+    77.0,
+    85.0,
+    93.0
+  ],
+  "depth_units": "cm",
+  "value_units": "g C/kg",
+  "dtype": "f64",
+  "layout": "row_major",
+  "seed": 42,
+  "method": "parametric",
+  "valid_mask": [
+    true,
+    true,
+    true,
+    true,
+    true,
+    true,
+    true,
+    true
+  ],
+  "atol": 1e-12,
+  "rtol": 1e-12,
+  "inputs": {
+    "observed": [
+      5.09,
+      5.06,
+      4.95,
+      4.92,
+      4.795,
+      3.945,
+      2.405,
+      1.3350000000000002,
+      1.035,
+      1.06,
+      0.97,
+      0.95
+    ],
+    "initial_params": [
+      30.0,
+      70.0
+    ],
+    "objective": "rmse",
+    "optimizer": "auto",
+    "fallback_strategy": "strict",
+    "max_retries": 3,
+    "n_bootstrap": 8
+  }
+}
