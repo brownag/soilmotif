@@ -10,8 +10,10 @@
 #'   across its depth range. Fast and preserves original horizon boundaries.
 #' - **linear**: Linear interpolation between horizon midpoints. Smooth transitions but
 #'   may overshoot extreme values.
-#' - **spline**: Mass-preserving spline interpolation using mpspline2 (if available).
-#'   Most sophisticated method that preserves mass balance and handles irregular sampling.
+#' - **spline**: Mass-preserving spline of [sm_mpspline()], extended with its last value.
+#'
+#' The step method returns `NA` where no horizon has a value; the deepest horizon
+#' extends to the end of `depth_range`.
 #' 
 #' Input can be data.frames, SoilProfileCollection objects (requires aqp), or CSV file paths.
 #' Output is a nested list structure: properties -> profile IDs -> numeric vectors.
@@ -21,7 +23,7 @@
 #' @param method character. Interpolation method: "step", "spline", or "linear"
 #' @param depth_range numeric. c(min, max) depth range in cm
 #' @param resolution numeric. Depth interval for output vectors
-#' @param ... Additional arguments passed to interpolation methods
+#' @param ... For `method = "spline"`: arguments of [sm_mpspline()] such as `lambda`, `vlow` and `vhigh`
 #'
 #' @return Named list of lists: outer names = properties, inner names = profile IDs, values = numeric vectors
 #' @export
@@ -65,24 +67,45 @@ sm_prepare <- function(data,
     data <- read.csv(data, stringsAsFactors = FALSE)
   }
 
-  # Dispatch based on input type
   if (inherits(data, "SoilProfileCollection")) {
-    result <- switch(method,
-      "step" = .sm_prepare_spc_step(data, property, depth_range, resolution, ...),
-      "spline" = .sm_prepare_spc_spline(data, property, depth_range, resolution, ...),
-      "linear" = .sm_prepare_spc_linear(data, property, depth_range, resolution, ...)
-    )
-  } else if (is.data.frame(data)) {
-    result <- switch(method,
-      "step" = .sm_prepare_df_step(data, property, depth_range, resolution, ...),
-      "spline" = .sm_prepare_df_spline(data, property, depth_range, resolution, ...),
-      "linear" = .sm_prepare_df_linear(data, property, depth_range, resolution, ...)
-    )
-  } else {
+    data <- .spc_to_df(data)
+  } else if (!is.data.frame(data)) {
     stop("data must be data.frame, SoilProfileCollection, or path to CSV file")
   }
 
-  result
+  missing_cols <- setdiff(c("id", "top", "bottom"), names(data))
+  if (length(missing_cols) > 0) {
+    stop("Missing required columns: ", paste(missing_cols, collapse = ", "))
+  }
+  if (is.null(property)) {
+    property <- setdiff(names(data)[vapply(data, is.numeric, logical(1))],
+                        c("id", "top", "bottom"))
+    if (length(property) == 0) {
+      stop("No numeric property columns found")
+    }
+  }
+  missing_props <- setdiff(property, names(data))
+  if (length(missing_props) > 0) {
+    stop("Property columns not found: ", paste(missing_props, collapse = ", "))
+  }
+
+  fill <- switch(method, step = .fill_step, linear = .fill_linear, spline = .fill_spline)
+  depths <- seq(depth_range[1], depth_range[2], by = resolution)
+  ids <- unique(data$id)
+  data <- data[order(data$top), ]
+
+  result <- lapply(property, function(prop) {
+    prof_list <- lapply(ids, function(id) {
+      h <- data[data$id == id, ]
+      if (all(is.na(h[[prop]]))) {
+        warning("No valid data for profile ", id, " and property ", prop)
+        return(rep(NA_real_, length(depths)))
+      }
+      fill(h$top, h$bottom, h[[prop]], depths, id, ...)
+    })
+    stats::setNames(prof_list, as.character(ids))
+  })
+  stats::setNames(result, property)
 }
 
 # Helper to convert SoilProfileCollection to standardized data.frame
@@ -98,341 +121,41 @@ sm_prepare <- function(data,
   id_col <- aqp::idname(spc)
   depth_cols <- aqp::horizonDepths(spc)
   
-  df$id <- df[[id_col]]
-  df$top <- df[[depth_cols[1]]]
-  df$bottom <- df[[depth_cols[2]]]
-
-  df
+  # rename, so that the original depth columns are not taken for properties
+  names(df)[match(c(id_col, depth_cols), names(df))] <- c("id", "top", "bottom")
+  df[setdiff(names(df), aqp::hzidname(spc))]
 }
 
-# Step method for data.frame
-.sm_prepare_df_step <- function(data, property, depth_range, resolution, ...) {
-  # Validate required columns
-  required_cols <- c("id", "top", "bottom")
-  missing_cols <- setdiff(required_cols, names(data))
-  if (length(missing_cols) > 0) {
-    stop("Missing required columns: ", paste(missing_cols, collapse = ", "))
+# Each horizon covers (top, bottom], and the first one also its top. The deepest
+# horizon extends down. Depths without a value (gaps, missing horizons) are NA.
+.fill_step <- function(top, bottom, value, depths, id, ...) {
+  out <- rep(NA_real_, length(depths))
+  for (i in seq_along(top)) {
+    out[depths > top[i] & depths <= bottom[i]] <- value[i]
   }
-
-  # Determine properties to extract
-  if (is.null(property)) {
-    numeric_cols <- names(data)[sapply(data, is.numeric)]
-    property <- setdiff(numeric_cols, c("id", "top", "bottom"))
-    if (length(property) == 0) {
-      stop("No numeric property columns found")
-    }
-  } else {
-    missing_props <- setdiff(property, names(data))
-    if (length(missing_props) > 0) {
-      stop("Property columns not found: ", paste(missing_props, collapse = ", "))
-    }
-  }
-
-  # Create output depths
-  depths <- seq(depth_range[1], depth_range[2], by = resolution)
-
-  result <- list()
-
-  for (prop in property) {
-    profiles <- unique(data$id)
-    prof_list <- list()
-
-    for (prof_id in profiles) {
-      prof_data <- data[data$id == prof_id, ]
-
-      # Sort by top depth
-      prof_data <- prof_data[order(prof_data$top), ]
-
-      # Initialize continuous vector
-      continuous <- numeric(length(depths))
-
-      # Fill by horizons
-      for (i in seq_len(nrow(prof_data))) {
-        top <- prof_data$top[i]
-        bottom <- prof_data$bottom[i]
-        value <- prof_data[[prop]][i]
-
-        # Skip if value is NA
-        if (is.na(value)) next
-
-        # Find indices in output depths
-        idx_start <- findInterval(top, depths)
-        idx_end <- findInterval(bottom, depths)
-
-        if (idx_start <= length(depths) && idx_end >= 1) {
-          idx_start <- max(1, idx_start)
-          idx_end <- min(length(depths), idx_end)
-          
-          # For horizons after the first, start from top+1 to avoid overlap
-          if (i > 1) {
-            idx_start <- idx_start + 1
-          }
-          
-          if (idx_start <= idx_end) {
-            continuous[idx_start:idx_end] <- value
-          }
-        }
-      }
-
-      # Extend last horizon to the end if not already covered
-      last_bottom <- max(prof_data$bottom, na.rm = TRUE)
-      if (last_bottom < max(depths)) {
-        last_value <- prof_data[[prop]][which.max(prof_data$bottom)]
-        if (!is.na(last_value)) {
-          idx_start <- findInterval(last_bottom, depths) + 1
-          if (idx_start <= length(depths)) {
-            continuous[idx_start:length(depths)] <- last_value
-          }
-        }
-      }
-
-      prof_list[[as.character(prof_id)]] <- continuous
-    }
-
-    result[[prop]] <- prof_list
-  }
-
-  result
+  out[depths == top[1]] <- value[1]
+  out[depths > max(bottom)] <- value[which.max(bottom)]
+  out
 }
 
-# Step method for SoilProfileCollection
-.sm_prepare_spc_step <- function(spc, property, depth_range, resolution, ...) {
-  df <- .spc_to_df(spc)
-  .sm_prepare_df_step(df, property, depth_range, resolution, ...)
+.fill_linear <- function(top, bottom, value, depths, id, ...) {
+  ok <- !is.na(value)
+  mid <- ((top + bottom) / 2)[ok]
+  if (length(mid) == 1) {
+    return(rep(as.numeric(value[ok]), length(depths)))
+  }
+  stats::approx(mid, value[ok], xout = depths, rule = 2)$y
 }
 
-# Linear method for data.frame
-.sm_prepare_df_linear <- function(data, property, depth_range, resolution, ...) {
-  # Validate required columns
-  required_cols <- c("id", "top", "bottom")
-  missing_cols <- setdiff(required_cols, names(data))
-  if (length(missing_cols) > 0) {
-    stop("Missing required columns: ", paste(missing_cols, collapse = ", "))
-  }
-
-  # Determine properties
-  if (is.null(property)) {
-    numeric_cols <- names(data)[sapply(data, is.numeric)]
-    property <- setdiff(numeric_cols, c("id", "top", "bottom"))
-    if (length(property) == 0) {
-      stop("No numeric property columns found")
-    }
-  } else {
-    missing_props <- setdiff(property, names(data))
-    if (length(missing_props) > 0) {
-      stop("Property columns not found: ", paste(missing_props, collapse = ", "))
-    }
-  }
-
-  # Create output depths
-  depths <- seq(depth_range[1], depth_range[2], by = resolution)
-
-  result <- list()
-
-  for (prop in property) {
-    profiles <- unique(data$id)
-    prof_list <- list()
-
-    for (prof_id in profiles) {
-      prof_data <- data[data$id == prof_id, ]
-
-      # Sort by top depth
-      prof_data <- prof_data[order(prof_data$top), ]
-
-      # Use horizon midpoints for interpolation
-      prof_data$mid <- (prof_data$top + prof_data$bottom) / 2
-
-      # Remove NA values
-      prof_data <- prof_data[!is.na(prof_data[[prop]]), ]
-
-      if (nrow(prof_data) == 0) {
-        warning("No valid data for profile ", prof_id, " and property ", prop)
-        prof_list[[as.character(prof_id)]] <- rep(NA, length(depths))
-        next
-      }
-
-      # Interpolate
-      continuous <- stats::approx(
-        prof_data$mid,
-        prof_data[[prop]],
-        xout = depths,
-        rule = 2  # Extend with boundary values
-      )$y
-
-      prof_list[[as.character(prof_id)]] <- continuous
-    }
-
-    result[[prop]] <- prof_list
-  }
-
-  result
-}
-
-# Linear method for SoilProfileCollection
-.sm_prepare_spc_linear <- function(spc, property, depth_range, resolution, ...) {
-  df <- .spc_to_df(spc)
-  .sm_prepare_df_linear(df, property, depth_range, resolution, ...)
-}
-
-# Spline method for data.frame
-.sm_prepare_df_spline <- function(data, property, depth_range, resolution, ...) {
-  # Check for mpspline2
-  if (!requireNamespace("mpspline2", quietly = TRUE)) {
-    warning("mpspline2 not available; falling back to linear interpolation")
-    return(.sm_prepare_df_linear(data, property, depth_range, resolution, ...))
-  }
-
-  # Validate required columns
-  required_cols <- c("id", "top", "bottom")
-  missing_cols <- setdiff(required_cols, names(data))
-  if (length(missing_cols) > 0) {
-    stop("Missing required columns: ", paste(missing_cols, collapse = ", "))
-  }
-
-  # Determine properties
-  if (is.null(property)) {
-    numeric_cols <- names(data)[sapply(data, is.numeric)]
-    property <- setdiff(numeric_cols, c("id", "top", "bottom"))
-    if (length(property) == 0) {
-      stop("No numeric property columns found")
-    }
-  } else {
-    missing_props <- setdiff(property, names(data))
-    if (length(missing_props) > 0) {
-      stop("Property columns not found: ", paste(missing_props, collapse = ", "))
-    }
-  }
-
-  # Create output depths
-  depths <- seq(depth_range[1], depth_range[2], by = resolution)
-
-  result <- list()
-
-  for (prop in property) {
-    profiles <- unique(data$id)
-    prof_list <- list()
-
-    for (prof_id in profiles) {
-      prof_data <- data[data$id == prof_id, c("top", "bottom", prop)]
-
-      # Remove NA values
-      prof_data <- prof_data[!is.na(prof_data[[prop]]), ]
-
-      if (nrow(prof_data) == 0) {
-        warning("No valid data for profile ", prof_id, " and property ", prop)
-        prof_list[[as.character(prof_id)]] <- rep(NA, length(depths))
-        next
-      }
-
-      # Fit spline
-      tryCatch({
-        spline_result <- mpspline2::mpspline(prof_data, var_name = prop, ...)
-
-        # Extract interpolated values at desired depths
-        # mpspline2 returns est_1cm, est_5cm, etc.
-        # We need to interpolate to our resolution
-        spline_depths <- as.numeric(gsub("est_|cm", "", names(spline_result)))
-        spline_values <- unlist(spline_result)
-
-        continuous <- stats::approx(
-          spline_depths,
-          spline_values,
-          xout = depths,
-          rule = 2
-        )$y
-
-        prof_list[[as.character(prof_id)]] <- continuous
-      }, error = function(e) {
-        warning("Spline fitting failed for profile ", prof_id, ": ", e$message, "; using linear")
-        # Fallback to linear
-        prof_data$mid <- (prof_data$top + prof_data$bottom) / 2
-        continuous <- stats::approx(
-          prof_data$mid,
-          prof_data[[prop]],
-          xout = depths,
-          rule = 2
-        )$y
-        prof_list[[as.character(prof_id)]] <- continuous
-      })
-    }
-
-    result[[prop]] <- prof_list
-  }
-
-  result
-}
-
-# Spline method for SoilProfileCollection
-.sm_prepare_spc_spline <- function(spc, property, depth_range, resolution, ...) {
-  if (!requireNamespace("aqp", quietly = TRUE)) {
-    stop("aqp package required for SoilProfileCollection input")
-  }
-
-  # Use aqp's spc2mpspline
-  if (!requireNamespace("mpspline2", quietly = TRUE)) {
-    warning("mpspline2 not available; falling back to linear interpolation")
-    return(.sm_prepare_spc_linear(spc, property, depth_range, resolution, ...))
-  }
-
-  # Determine properties
-  if (is.null(property)) {
-    # Get all horizon-level numeric columns
-    hz_data <- aqp::horizons(spc)
-    numeric_cols <- names(hz_data)[sapply(hz_data, is.numeric)]
-    property <- setdiff(numeric_cols, aqp::horizonDepths(spc))
-    if (length(property) == 0) {
-      stop("No numeric property columns found in horizons")
-    }
-  }
-
-  # Create output depths
-  depths <- seq(depth_range[1], depth_range[2], by = resolution)
-
-  result <- list()
-
-  for (prop in property) {
-    tryCatch({
-      # Use aqp's spline function
-      spline_spc <- aqp::spc2mpspline(spc, var = prop, ...)
-
-      # Extract profiles
-      profiles <- unique(aqp::profile_id(spc))
-      prof_list <- list()
-
-      for (prof_id in profiles) {
-        prof_data <- spline_spc[spline_spc[[aqp::idname(spline_spc)]] == prof_id, ]
-
-        if (nrow(prof_data) == 0) next
-
-        # Get spline data - aqp adds columns like prop_est_1cm, etc.
-        est_cols <- grep(paste0(prop, "_est_"), names(prof_data), value = TRUE)
-        if (length(est_cols) == 0) {
-          warning("No spline estimates found for ", prop, " in profile ", prof_id)
-          prof_list[[as.character(prof_id)]] <- rep(NA, length(depths))
-          next
-        }
-
-        # Extract depths and values
-        spline_depths <- as.numeric(gsub(paste0(prop, "_est_|cm"), "", est_cols))
-        spline_values <- as.numeric(prof_data[1, est_cols])
-
-        # Interpolate to desired resolution
-        continuous <- stats::approx(
-          spline_depths,
-          spline_values,
-          xout = depths,
-          rule = 2
-        )$y
-
-        prof_list[[as.character(prof_id)]] <- continuous
-      }
-
-      result[[prop]] <- prof_list
-    }, error = function(e) {
-      warning("Spline processing failed for property ", prop, ": ", e$message, "; using linear")
-      result[[prop]] <- .sm_prepare_spc_linear(spc, prop, depth_range, resolution, ...)[[prop]]
-    })
-  }
-
-  result
+.fill_spline <- function(top, bottom, value, depths, id, ...) {
+  ok <- !is.na(value)
+  tryCatch({
+    h <- data.frame(id = "1", top = top[ok], bottom = bottom[ok], value = value[ok])
+    s <- sm_mpspline(h, "value", d = c(0, ceiling(max(h$bottom))), ...)$est_1cm
+    stats::approx(s$UD, s$SPLINED_VALUE, xout = depths, rule = 2)$y
+  }, error = function(e) {
+    warning("Spline fitting failed for profile ", id, ": ", conditionMessage(e),
+            "; using linear", call. = FALSE)
+    .fill_linear(top, bottom, value, depths, id)
+  })
 }

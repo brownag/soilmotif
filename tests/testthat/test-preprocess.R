@@ -100,7 +100,7 @@ test_that("sm_prepare handles missing values", {
   result <- sm_prepare(data, property = "clay", method = "step")
 
   expect_equal(result$clay$P1[1:50], rep(10, 50))
-  expect_equal(result$clay$P1[51:200], rep(0, 150))  # Default for missing, no extension
+  expect_equal(result$clay$P1[51:200], rep(NA_real_, 150))
 })
 
 test_that("sm_prepare works with CSV input", {
@@ -182,4 +182,40 @@ test_that("sm_prepare handles SoilProfileCollection input", {
 
   expect_named(result, "clay")
   expect_true(length(result$clay) >= 1)
+})
+test_that("spline method keeps horizon means and works for both input types", {
+  data <- data.frame(
+    id = c("P2", "P2", "P2", "P1", "P1"),
+    top = c(0, 20, 50, 0, 30),
+    bottom = c(20, 50, 100, 30, 80),
+    clay = c(10, 30, 25, 15, 35)
+  )
+  r <- sm_prepare(data, "clay", method = "spline", depth_range = c(0, 99))
+  expect_named(r$clay, c("P2", "P1"))
+  expect_equal(mean(r$clay$P2[1:20]), 10, tolerance = 0.1)
+  expect_equal(mean(r$clay$P2[21:50]), 30, tolerance = 0.1)
+  expect_equal(mean(r$clay$P1[1:30]), 15, tolerance = 0.1)
+
+  skip_if_not_installed("aqp")
+  spc <- data
+  aqp::depths(spc) <- id ~ top + bottom
+  s <- sm_prepare(spc, method = "spline", depth_range = c(0, 99))
+  expect_named(s, "clay")
+  expect_equal(s$clay$P1, r$clay$P1)
+})
+
+test_that("depths without data are NA, and depth_range can start below the surface", {
+  gap <- data.frame(id = 1, top = c(10, 60), bottom = c(40, 100), clay = c(10, 30))
+  r <- sm_prepare(gap, "clay", depth_range = c(0, 120), resolution = 10)$clay[["1"]]
+  expect_equal(r, c(NA, 10, 10, 10, 10, NA, NA, 30, 30, 30, 30, 30, 30))
+  h <- data.frame(id = 1, top = c(0, 50), bottom = c(50, 100), clay = c(10, 30))
+  expect_equal(sm_prepare(h, "clay", depth_range = c(50, 52))$clay[["1"]], c(10, 30, 30))
+})
+
+test_that("a single horizon is constant for every method", {
+  one <- data.frame(id = "a", top = 0, bottom = 50, clay = 10)
+  for (m in c("step", "linear", "spline")) {
+    r <- suppressWarnings(sm_prepare(one, "clay", method = m))
+    expect_equal(r$clay$a, rep(10, 200), tolerance = 1e-6)
+  }
 })

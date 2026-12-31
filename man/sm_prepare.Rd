@@ -24,7 +24,7 @@ sm_prepare(
 
 \item{resolution}{numeric. Depth interval for output vectors}
 
-\item{...}{Additional arguments passed to interpolation methods}
+\item{...}{For \code{method = "spline"}: arguments of \code{\link[=sm_mpspline]{sm_mpspline()}} such as \code{lambda}, \code{vlow} and \code{vhigh}}
 }
 \value{
 Named list of lists: outer names = properties, inner names = profile IDs, values = numeric vectors
@@ -40,9 +40,11 @@ to continuous depth profiles:
 across its depth range. Fast and preserves original horizon boundaries.
 \item \strong{linear}: Linear interpolation between horizon midpoints. Smooth transitions but
 may overshoot extreme values.
-\item \strong{spline}: Mass-preserving spline interpolation using mpspline2 (if available).
-Most sophisticated method that preserves mass balance and handles irregular sampling.
+\item \strong{spline}: Mass-preserving spline of \code{\link[=sm_mpspline]{sm_mpspline()}}, extended with its last value.
 }
+
+The step method returns \code{NA} where no horizon has a value; the deepest horizon
+extends to the end of \code{depth_range}.
 
 Input can be data.frames, SoilProfileCollection objects (requires aqp), or CSV file paths.
 Output is a nested list structure: properties -> profile IDs -> numeric vectors.
