@@ -59,3 +59,15 @@ test_that("CSR validation errors are informative", {
   expect_error(sm_stock(fit, 0, 50, bd = c(1, 1), rf = c(0, 0)), "profile 0")
   expect_error(sm_stock(fit, 0, 50), "bd and rf")
 })
+
+test_that("est_dcm rows belong to their profile and interval", {
+  x <- data.frame(
+    id = c("a", "a", "a", "b", "b"),
+    top = c(0, 15, 40, 0, 30), bottom = c(15, 40, 90, 30, 80),
+    clay = c(12, 20, 35, 10, 25)
+  )
+  both <- sm_mpspline(x, "clay")$est_dcm
+  alone <- lapply(split(x, x$id), function(p) sm_mpspline(p, "clay")$est_dcm)
+  alone <- do.call(rbind, unname(alone))
+  expect_equal(both, alone)
+})

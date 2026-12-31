@@ -169,13 +169,13 @@ sm_mpspline <- function(x, var, d = c(0, 5, 15, 30, 60, 100, 200),
   })
   est_icm <- do.call(rbind, icm)
   nb <- length(d) - 1L
-  dcm <- as.vector(t(vapply(ids, function(i) {
+  dcm <- as.vector(vapply(ids, function(i) {
     v <- est_1cm[est_1cm$id == i, ]
     vapply(seq_len(nb), function(q) {
       m <- v$UD >= d[q] & v$UD < d[q + 1]
       if (any(m)) mean(v$SPLINED_VALUE[m]) else NA_real_
     }, numeric(1))
-  }, numeric(nb))))
+  }, numeric(nb)))
   est_dcm <- data.frame(id = rep(ids, each = nb), UD = rep(d[-length(d)], np),
                         LD = rep(d[-1], np), SPLINED_VALUE = dcm,
                         stringsAsFactors = FALSE)
