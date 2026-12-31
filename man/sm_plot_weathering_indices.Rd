@@ -58,10 +58,10 @@ pxrf_data <- data.frame(
 weather_indices <- weathering_indices(pxrf_data)
 
 # Plot with facets
-plot_weathering_indices(weather_indices, facet = TRUE, main = "Weathering Profile")
+sm_plot_weathering_indices(weather_indices, facet = TRUE, main = "Weathering Profile")
 
 # Overlay all indices (normalized)
-plot_weathering_indices(weather_indices, facet = FALSE)
+sm_plot_weathering_indices(weather_indices, facet = FALSE)
 }
 
 }

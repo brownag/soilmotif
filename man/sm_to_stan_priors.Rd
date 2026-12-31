@@ -25,7 +25,7 @@ Can be used in .stan model files or rstan model strings.
 clay_data <- sm_motif(1:200, c(40, 60)) + rnorm(200, 0, 3)
 boot <- sm_optim_bootstrap(clay_data, depths = 1:200,
                           initial_params = c(40, 60),
-                          shape_family = "sigmoid", n_bootstrap = 100)
+                          shape_family = "sigmoid", ascending = TRUE, n_bootstrap = 100)
 
 # Get Stan prior code
 stan_priors <- sm_to_stan_priors(boot, param_names = c("param1", "param2"))

@@ -111,6 +111,7 @@ boot_result <- sm_optim_bootstrap(
   depths = depths,
   initial_params = c(20, 60),  # Appropriate starting values for sigmoid
   shape_family = "sigmoid",
+  ascending = TRUE,
   optimizer = "lbfgs",
   n_bootstrap = 1000,  # Sufficient samples for stable CI estimates
   method = "parametric"  # Explicit method for reproducibility
@@ -174,6 +175,7 @@ boot_param <- sm_optim_bootstrap(
   depths = depths_synthetic,
   initial_params = c(40, 100),
   shape_family = "sigmoid",
+  ascending = TRUE,
   optimizer = "lbfgs",
   n_bootstrap = 500,
   method = "parametric"
@@ -186,6 +188,7 @@ boot_sieve <- sm_optim_bootstrap(
   depths = depths_synthetic,
   initial_params = c(40, 100),
   shape_family = "sigmoid",
+  ascending = TRUE,
   optimizer = "lbfgs",
   n_bootstrap = 500,
   method = "sieve"

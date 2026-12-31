@@ -30,7 +30,7 @@ Heatmap layout: Depth on y-axis, elements on x-axis.
 \examples{
 \dontrun{
 depletion_results <- element_depletion(pxrf_data)
-plot_element_mobility(depletion_results)
+sm_plot_element_mobility(depletion_results)
 }
 
 }

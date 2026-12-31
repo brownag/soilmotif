@@ -20,6 +20,7 @@ result <- sm_optim_bootstrap(
   depths = depths,
   initial_params = c(50, 150),
   shape_family = "sigmoid",
+  ascending = TRUE,
   n_bootstrap = 100,
   method = "block",
   seed = 42

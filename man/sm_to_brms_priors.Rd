@@ -25,7 +25,7 @@ Requires brms package for actual use, but can be called without it.
 clay_data <- sm_motif(1:200, c(40, 60)) + rnorm(200, 0, 3)
 boot <- sm_optim_bootstrap(clay_data, depths = 1:200,
                           initial_params = c(40, 60),
-                          shape_family = "sigmoid", n_bootstrap = 100)
+                          shape_family = "sigmoid", ascending = TRUE, n_bootstrap = 100)
 
 # Get brms prior strings
 prior_strings <- sm_to_brms_priors(boot)

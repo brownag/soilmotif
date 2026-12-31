@@ -160,6 +160,7 @@ result <- sm_optim_bootstrap(
   depths = 1:200,
   initial_params = c(50, 30),
   shape_family = "sigmoid",
+  ascending = TRUE,
   n_bootstrap = 1000
 )
 
@@ -230,6 +231,7 @@ boot <- sm_optim_bootstrap(
   depths = depths,
   initial_params = c(50, 30),
   shape_family = "sigmoid",
+  ascending = TRUE,
   n_bootstrap = 1000,
   method = "auto",  # Auto-selects sieve for n=200
   seed = 42
@@ -262,6 +264,7 @@ boot_sieve <- sm_optim_bootstrap(
   depths = depths,
   initial_params = c(50, 30),
   shape_family = "sigmoid",
+  ascending = TRUE,
   n_bootstrap = 1000,
   method = "sieve",  # Explicit sieve method
   strict = FALSE     # Fall back to parametric if AR(1) fails
@@ -282,6 +285,7 @@ boot_param <- sm_optim_bootstrap(
   depths = depths,
   initial_params = c(50, 30),
   shape_family = "sigmoid",
+  ascending = TRUE,
   n_bootstrap = 1000,
   method = "parametric"
 )
@@ -662,13 +666,13 @@ legend("bottomright",
 
 ## 7. weathering_indices
 
-**Created by:** `sm_weathering_indices()` function  
+**Created by:** `sm_weathering()` function  
 **Purpose:** Calculate geochemical weathering indices from element composition
 
 ### Structure and Fields
 
 ```r
-indices <- sm_weathering_indices(
+indices <- sm_weathering(
   data = element_data,
   element_cols = c("Al", "Fe", "Si", "K", "Ca", "Na", "Mg")
 )
@@ -714,7 +718,7 @@ elements <- data.frame(
 )
 
 # Calculate weathering indices
-indices <- sm_weathering_indices(
+indices <- sm_weathering(
   data = elements,
   element_cols = c("Al", "Fe", "Si", "K", "Ca", "Na", "Mg")
 )
@@ -795,6 +799,7 @@ boot_result <- sm_optim_bootstrap(
   depths = depths,
   initial_params = best_model$params,
   shape_family = "sigmoid",
+  ascending = TRUE,
   n_bootstrap = 1000,
   method = "auto",
   seed = 42

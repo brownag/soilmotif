@@ -44,7 +44,7 @@ mineral assemblages and parent materials.
 \examples{
 \dontrun{
 weather_indices <- weathering_indices(pxrf_data)
-plot_CIA_WIP(weather_indices, color_by = "depth")
+sm_plot_CIA_WIP(weather_indices, color_by = "depth")
 }
 
 }

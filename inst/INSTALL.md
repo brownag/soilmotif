@@ -2,26 +2,14 @@
 
 ## Overview
 
-The `soilmotif` package includes a high-performance Rust backend for optimization and batch processing. This backend is optional but strongly recommended for production use.
+The `soilmotif` package includes a high-performance Rust backend for optimization and batch processing. A source install compiles it, so Rust is required.
 
 ## Requirements
 
-### Required
 - **R** >= 4.1.0
 - **C compiler** (included with Rtools on Windows, Xcode Command Line Tools on macOS, build-essential on Linux)
-
-### Required for Rust Backend (Recommended)
-- **Rust toolchain** (Cargo >= 1.56)
+- **Rust toolchain** (Cargo and rustc >= 1.85, or >= 1.89 with `SAVVY_FEATURES=arrow`)
   - Install from: https://www.rust-lang.org/tools/install/
-
-### Required Linear Algebra Library
-- **OpenBLAS** (required for linear algebra operations)
-  - Automatically detected and used from system, OR
-  - Automatically compiled statically if not found system-wide
-  - Optional to pre-install (but recommended for faster builds):
-    - Ubuntu/Debian: `sudo apt-get install libopenblas-dev`
-    - macOS: `brew install openblas`
-    - Windows: Bundled in Rtools (preferred)
 
 ## Installation
 
@@ -58,11 +46,6 @@ If building fails on Windows:
 
 1. Ensure **Rtools** is installed (https://cran.r-project.org/bin/windows/Rtools/)
 2. Verify Rust is installed (run `rustup self update` in PowerShell or Command Prompt)
-3. Try with static OpenBLAS:
-   ```r
-   Sys.setenv(SOILMOTIF_OPENBLAS_STATIC = "1")
-   remotes::install_github("brownag/soilmotif", force = TRUE)
-   ```
 
 #### macOS-Specific Issues
 
@@ -86,11 +69,6 @@ If building fails on Linux:
    ```bash
    sudo apt-get install build-essential cargo rustc
    ```
-2. Optionally install **OpenBLAS** for faster builds:
-   ```bash
-   sudo apt-get install libopenblas-dev
-   ```
-
 ## Checking Backend Availability
 
 After installation, verify that the Rust backend is available:
@@ -133,27 +111,7 @@ The following environment variables can customize the build:
 
 | Variable | Values | Default | Purpose |
 |----------|--------|---------|---------|
-| `SOILMOTIF_OPENBLAS_STATIC` | `0` or `1` | Auto-detect | Use static (1) or system (0) OpenBLAS; system preferred if available |
 | `RUSTFLAGS` | Rust compiler flags | None | Additional Rust compilation flags |
-
-### About OpenBLAS Linking
-
-The build process automatically:
-1. **Checks for system OpenBLAS** using `pkg-config`
-2. **Uses system version if found** (faster compilation, system-managed updates)
-3. **Statically compiles if not found** (more portable, self-contained)
-
-You can override this with `SOILMOTIF_OPENBLAS_STATIC`:
-
-```r
-# Force static build (slower compilation, more portable)
-Sys.setenv(SOILMOTIF_OPENBLAS_STATIC = "1")
-remotes::install_github("brownag/soilmotif")
-
-# Force system OpenBLAS (faster compilation, system dependency)
-Sys.setenv(SOILMOTIF_OPENBLAS_STATIC = "0")
-remotes::install_github("brownag/soilmotif")
-```
 
 ## Platform Support
 

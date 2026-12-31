@@ -1,5 +1,12 @@
 # soilmotif 0.1.0 (Current Development)
 
+## Changes to existing functions
+
+* `sm_optim()` returns a `"soilmotif_optimization"` list. Use `$fitted` and `$params` instead of the vector and `attr(, "par")`. `$fitted` now uses the requested `FUN`.
+* Default fits change for profiles whose minimum is not zero. The shape is now scaled to the minimum and maximum of `observed`; before, the minimum was not added back.
+* Renamed arguments: `x`, `X` to `observed`, `params` in `sm_motif()` and `sm_optim()`; `x`, `xlim` to `depth`, `params` in `sm_shape_sigmoid()`; `x`, `y` to `observed`, `predicted` in `sm_optim_rmse()` and `sm_optim_ssq()`. Positional calls still work.
+* `sm_motif()` evaluates the shape at `depths` when they are given, and `sm_optim()` fits at them.
+
 ## Rust core from crates.io
 
 * Building from source now needs Rust 1.85 (1.89 with `SAVVY_FEATURES=arrow`). The Rust core comes from crates.io, so the package no longer carries copies of it. This replaces the rustc 1.81 note below. For developers: the old copy step is gone, and the binding crate lives in `src/rust/`.
@@ -42,12 +49,11 @@
   - Base R plotting with bootstrap uncertainty bands
   - Domain-specific weathering visualization functions
   - Dual-mode visualization (base R and ggplot2)
-  - Interactive horizon and fuzzy clustering plots
 
 ## Previous Release Highlights (0.1.0 Initial)
 
 * Major release with automated model selection and data preprocessing
-* Added `fit_motif_auto()` for automatic fitting and ranking of all 7 motif types
+* Added `sm_fit_motif_auto()` for automatic fitting and ranking of all 7 motif types
 * Added `sm_prepare()` for converting horizon data to continuous profiles (step/linear/spline methods)
 * Added comprehensive integration tests for end-to-end workflows
 * Enhanced documentation with pedogenic interpretations for shape functions

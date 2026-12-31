@@ -42,10 +42,10 @@
 #' weather_indices <- weathering_indices(pxrf_data)
 #'
 #' # Plot with facets
-#' plot_weathering_indices(weather_indices, facet = TRUE, main = "Weathering Profile")
+#' sm_plot_weathering_indices(weather_indices, facet = TRUE, main = "Weathering Profile")
 #'
 #' # Overlay all indices (normalized)
-#' plot_weathering_indices(weather_indices, facet = FALSE)
+#' sm_plot_weathering_indices(weather_indices, facet = FALSE)
 #' }
 #'
 #' @export
@@ -182,7 +182,7 @@ sm_plot_weathering_indices <- function(indices_df,
 #' @examples
 #' \dontrun{
 #' weather_indices <- weathering_indices(pxrf_data)
-#' plot_CIA_WIP(weather_indices, color_by = "depth")
+#' sm_plot_CIA_WIP(weather_indices, color_by = "depth")
 #' }
 #'
 #' @export
@@ -290,7 +290,7 @@ sm_plot_CIA_WIP <- function(indices_df,
 #' @examples
 #' \dontrun{
 #' depletion_results <- element_depletion(pxrf_data)
-#' plot_element_mobility(depletion_results)
+#' sm_plot_element_mobility(depletion_results)
 #' }
 #'
 #' @export

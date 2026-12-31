@@ -139,6 +139,7 @@ result_param <- sm_optim_bootstrap(
   depths = 1:200,
   initial_params = c(25, 100),
   shape_family = "sigmoid",
+  ascending = TRUE,
   n_bootstrap = 100,
   method = "parametric",
   seed = 42
@@ -164,6 +165,7 @@ result_block <- sm_optim_bootstrap(
   depths = 1:200,
   initial_params = c(25, 100),
   shape_family = "sigmoid",
+  ascending = TRUE,
   n_bootstrap = 100,
   method = "block",
   seed = 42
@@ -210,6 +212,7 @@ result_sieve <- sm_optim_bootstrap(
   depths = depths_ar,
   initial_params = c(25, 100),
   shape_family = "sigmoid",
+  ascending = TRUE,
   n_bootstrap = 100,
   method = "sieve",
   seed = 42
