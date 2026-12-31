@@ -60,8 +60,8 @@ sm_optim_ssq <- function(observed, predicted, ...) {
 #' @section Parameter Semantics by Motif Type:
 #'
 #' - **Uniform:** Position of the constant between the lowest (0) and highest (1) observed value
-#' - **Gradational:** c(start_depth, end_depth); order matters
-#' - **Exponential:** c(surface_value, decay_rate); order matters. The surface value has no effect on the curve
+#' - **Gradational:** c(start_depth, end_depth); can be sorted
+#' - **Exponential:** c(surface_value, decay_rate); order matters. A fit returns 1 for the surface value, because the levels take its place
 #' - **Wetting Front:** c(inflection_start, inflection_end); can be sorted
 #' - **Abrupt:** c(discontinuity_depth, transition_width); order matters
 #' - **Peak:** c(depth_of_max, width, skewness); order matters
@@ -340,7 +340,11 @@ sm_optim_r_impl <- function(observed, params, ...,
     } else {
       shape <- pmin(pmax(FUN(depth_vector, p, ...), 0), 1)
       if (is.null(levels)) levels <- .fit_levels(observed, shape)
-      fitted <- levels[1] + (levels[2] - levels[1]) * shape
+      fitted <- if (levels[1] == levels[2]) {
+        rep(levels[1], length(observed))
+      } else {
+        levels[1] + (levels[2] - levels[1]) * shape
+      }
     }
     list(params = p, levels = levels, fitted = fitted)
   }
@@ -379,7 +383,7 @@ sm_optim_r_impl <- function(observed, params, ...,
   }
 
   flat <- !fixed_levels && .is_flat_fit(observed, best$levels, family)
-  converged <- fit$convergence == 0 && !flat
+  converged <- fit$convergence == 0 && !flat && all(is.finite(best$fitted))
   structure(list(
     fitted = best$fitted,
     params = best$params,
@@ -409,7 +413,7 @@ sm_optim_r_impl <- function(observed, params, ...,
 #' @rdname sm_motif
 #' @param use_rust logical. If TRUE, attempt to use high-performance Rust backend (if available). Defaults to FALSE.
 #' @param compare logical. If TRUE, run both R and Rust implementations and return comparison results. Defaults to FALSE.
-#' @param uncertainty_method character. Standard errors of the parameters: "none" (default), "hessian" or "fisher" (least squares covariance of parameters and levels, from second derivatives or from the Jacobian) or "jackknife" (leave one out). Needs `use_rust = TRUE`. The errors of the levels are in `level_errors`. All three assume independent residuals; for autocorrelated residuals use [sm_optim_bootstrap()] with `method = "sieve"` or `"block"`.
+#' @param uncertainty_method character. Standard errors of the parameters: "none" (default), "hessian" or "fisher" (least squares covariance of parameters and levels, from second derivatives or from the Jacobian) or "jackknife" (leave one out). Needs `use_rust = TRUE`. The errors of the levels are in `level_errors`. A parameter at a limit of the search, such as a ramp that starts at the first depth, gets `NaN`. All three assume independent residuals; for autocorrelated residuals use [sm_optim_bootstrap()] with `method = "sieve"` or `"block"`.
 #' @param algorithm character. Accepted for compatibility: "auto" (default), "nelder_mead", "lbfgs", "particle_swarm", "simulated_annealing" or "newton_cg". The Rust backend uses Nelder-Mead from several starts, and a line search if there is one parameter to find.
 #' @details
 #' `sm_optim()` fits `lower + (upper - lower) * shape(depth)`. It searches the shape parameters
@@ -422,7 +426,8 @@ sm_optim_r_impl <- function(observed, params, ...,
 #'
 #' The search uses Nelder-Mead from `params` and from the best of a set of starts over the whole
 #' profile (Brent's method on 0 to 1 for a single parameter). A custom `FUN` is searched from `params` only.
-#' For sigmoid and wetting front shapes the two depths are returned in increasing order.
+#' For sigmoid, wetting front and gradational shapes the two depths are returned in increasing
+#' order, and only `ascending` sets the direction.
 #'
 #' With `use_rust = TRUE` the built-in shapes are fitted by the Rust backend with
 #' `sm_optim_rmse` or `sm_optim_ssq` as the objective. A custom `FUN` or `OPTFUN`, or

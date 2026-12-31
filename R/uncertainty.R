@@ -24,7 +24,7 @@
 #' @param fallback_strategy Character string for fallback behavior ("auto", "explicit", "strict").
 #'   Only applies when method="auto": if "auto", sieve falls back to parametric on AR(1) fit failure
 #' @param strict Logical controlling fallback behavior (deprecated in favor of fallback_strategy).
-#'   If TRUE and method="auto", an AR(1) failure is an error instead of a fallback (default: FALSE)
+#'   If TRUE and method="auto", an AR(1) failure gives no samples, with a warning, instead of a fallback (default: FALSE)
 #' @param max_retries Accepted for compatibility; fits are not retried
 #' @param parallel Logical whether to use parallel processing (default: TRUE)
 #' @param ascending Logical indicating whether the modeled profile increases with depth
@@ -79,7 +79,7 @@
 #'
 #' When method="sieve":
 #' - Always attempts sieve bootstrap
-#' - Errors if AR(1) fitting fails (fallback_strategy is ignored)
+#' - Gives no samples, with a warning, if AR(1) fitting fails (fallback_strategy is ignored)
 #'
 #' When method="block":
 #' - Always uses block bootstrap with contiguous residual blocks

@@ -12,12 +12,12 @@
 ## Changes since earlier development versions
 
 * `sm_optim(use_rust = TRUE)` fits the requested `FUN` and `ascending`, and fits a custom `FUN` or `OPTFUN` in R with a warning. It stops on an unknown `algorithm` or `uncertainty_method`.
-* Standard errors (`"hessian"`, `"fisher"`, `"jackknife"`) include the uncertainty of the levels and match `nls()`. The surface value of `sm_shape_exponential()` has no effect on the curve, so its standard error is `NaN`.
+* Standard errors (`"hessian"`, `"fisher"`, `"jackknife"`) include the uncertainty of the levels. The `"fisher"` ones match `nls()`. A parameter at a limit of the search gets `NaN`, and so does the surface value of `sm_shape_exponential()`, which is fixed at 1 because the levels take its place.
 * `sm_optim_bootstrap()` has `ascending = TRUE` as default, like the shape functions. Refits that do not converge count as failed. The result has `level_samples` and `original_fit`.
 * `glance()` counts the two levels in `npar` and AIC, and so does `sm_fit_motif_auto()`.
-* `sm_batch_optimize_profiles()` returns `levels`, reports `rmse_values` in the units of the data, and `converged` can be `FALSE`.
+* `sm_batch_optimize_profiles()` returns `levels`, reports RMSE and MAE in the units of the data, and `converged` can be `FALSE`.
 * `augment(newdata = )` and `plot(depths = )` interpolate the fitted curve, and hold its end values outside the fitted depths.
-* `sm_prepare()` returns `NA` where no horizon has a value (it was 0 for `"step"`), closes horizons without a bottom depth, and uses `sm_mpspline()` for `"spline"`, without the limit of 1000.
+* `sm_prepare()` returns `NA` where no horizon has a value (it was 0 for `"step"`), closes horizons without a bottom depth at the next horizon or the end of `depth_range`, and uses `sm_mpspline()` for `"spline"`, without the limit of 1000.
 * `sm_mpspline()$est_dcm` rows stay with their profile and interval.
 * `sm_weathering()` reads input as ppm when a major element is above 100. Mn, P and TiO2 use the right factors.
 * `sm_horizon_boundaries_mahalanobis()` is exported.

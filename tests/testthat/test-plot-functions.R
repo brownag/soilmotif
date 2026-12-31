@@ -212,3 +212,16 @@ test_that("plots work at other depths and with depths that are not 1, 2, 3", {
   expect_equal(range(par("usr")[3:4]), range(d) + c(-1, 1) * 0.04 * 195)
   expect_no_error(plot(auto))
 })
+
+test_that("a bootstrap at other depths than the fit can be plotted", {
+  pdf(NULL)
+  on.exit(dev.off())
+  obs <- 10 + 30 * sm_shape_sigmoid(1:200, c(60, 120)) + rep(c(-1, 1), 100)
+  fit <- sm_optim(obs, c(50, 130), use_rust = TRUE)
+  at <- seq(5, 200, by = 5)
+  b <- sm_optim_bootstrap(obs[at], at, c(50, 130), "sigmoid", n_bootstrap = 20, seed = 1)
+  expect_no_error(plot(fit, bootstrap_result = b))
+  p <- sm_extract_plot_data(fit, b)
+  expect_lt(max(abs(p$ci_lower - fit$fitted)), 3)
+  expect_equal(sm_prepare_ggplot_data(fit, b)$ci_upper, p$ci_upper)
+})

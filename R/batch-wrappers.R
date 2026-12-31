@@ -22,7 +22,7 @@
 #'   - profile_ids: integer vector of profile indices (0-based)
 #'   - params: list of numeric vectors (NULL for failed profiles)
 #'   - levels: list of the fitted lower and upper level of each profile
-#'   - rmse_values: numeric vector of objective values, in the units of the data
+#'   - rmse_values: numeric vector of objective values, for `"rmse"` and `"mae"` in the units of the data
 #'   - converged: logical vector of convergence flags. FALSE also if the fitted curve is flat because the
 #'     data run against `ascending` (see [sm_optim()])
 #'   - errors: character vector of error messages (NA_character_ for successful)
@@ -144,6 +144,9 @@ sm_batch_optimize_profiles <- function(profiles,
 }
 
 #' Extract successful results from batch result
+#'
+#' Profiles without an error. This includes fits that did not converge or are flat; see
+#' `converged` in [sm_as_summary_table()].
 #'
 #' @param x batch_result object
 #' @param include_rmse logical include RMSE values in output

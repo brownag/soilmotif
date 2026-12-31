@@ -316,7 +316,7 @@ augment.bootstrap_result <- function(x, newdata = NULL, ...) {
     stop("bootstrap result has no observed data; run sm_optim_bootstrap() again")
   }
   depths <- if (is.null(newdata)) x$depths else newdata
-  predictions <- .predict_bootstrap(x, x$depths, depths)
+  predictions <- .predict_bootstrap(x, depths)
 
   # Calculate prediction intervals
   # Use row-wise quantiles

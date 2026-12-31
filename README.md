@@ -300,8 +300,8 @@ data
 ## Rust Backend (High-Performance)
 
 {soilmotif} includes a Rust backend for single-profile, batch and
-bootstrap fits. With 200 depths, `sm_optim(use_rust = TRUE)` is about 10
-to 30 times faster than the R implementation.
+bootstrap fits. With 200 depths, `sm_optim(use_rust = TRUE)` is about 4
+to 40 times faster than the R implementation, depending on the shape.
 
 ### Usage
 

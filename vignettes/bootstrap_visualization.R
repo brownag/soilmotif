@@ -175,20 +175,15 @@ par(mfrow = c(1, 1), mar = c(5, 5, 4, 2))
 # Evaluate fitted curves for bootstrap samples
 n_samples <- min(20, nrow(result_block$param_samples))  # Use first 20 for clarity
 fitted_samples <- sapply(1:n_samples, function(i) {
-  sm_motif(clay_data, result_block$param_samples[i, ])
+  sm_motif(clay_data, result_block$param_samples[i, ],
+           levels = result_block$level_samples[i, ])
 })
 
-# Compute bootstrap envelope
-fitted_envelope_lower <- apply(result_block$param_samples, 1, function(p) {
-  sm_motif(clay_data, p)
-}) |> apply(1, quantile, probs = 0.025)
-
-fitted_envelope_upper <- apply(result_block$param_samples, 1, function(p) {
-  sm_motif(clay_data, p)
-}) |> apply(1, quantile, probs = 0.975)
+# Mean curve and 95% limits of the bootstrap fits
+band <- augment(result_block)
 
 # Plot
-plot(clay_data ~ depths,
+plot(clay_data, depths,
      main = "Fitted Curve with Bootstrap 95% Uncertainty Band",
      xlab = "Clay %",
      ylab = "Depth (cm)",
@@ -199,18 +194,17 @@ plot(clay_data ~ depths,
      ylim = c(200, 0))
 
 # Add uncertainty band
-polygon(c(fitted_envelope_lower, rev(fitted_envelope_upper)),
+polygon(c(band$.lower, rev(band$.upper)),
         c(depths, rev(depths)),
         col = rgb(0.2, 0.5, 0.8, 0.2),
         border = NA)
 
 # Add best fit line (mean)
-fitted_mean <- sm_motif(clay_data, result_block$summary$param_mean)
-lines(fitted_mean ~ depths, col = "steelblue", lwd = 2.5, label = "Mean fit")
+lines(band$.fitted, depths, col = "steelblue", lwd = 2.5)
 
 # Add a few bootstrap replicates (for visualization)
 for (i in 1:min(3, n_samples)) {
-  lines(fitted_samples[, i] ~ depths,
+  lines(fitted_samples[, i], depths,
         col = rgb(0.2, 0.5, 0.8, 0.3),
         lwd = 1,
         lty = 2)

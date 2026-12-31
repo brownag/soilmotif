@@ -35,7 +35,7 @@ list (S3 class "batch_result") with elements:
 \item profile_ids: integer vector of profile indices (0-based)
 \item params: list of numeric vectors (NULL for failed profiles)
 \item levels: list of the fitted lower and upper level of each profile
-\item rmse_values: numeric vector of objective values, in the units of the data
+\item rmse_values: numeric vector of objective values, for \code{"rmse"} and \code{"mae"} in the units of the data
 \item converged: logical vector of convergence flags. FALSE also if the fitted curve is flat because the
 data run against \code{ascending} (see \code{\link[=sm_optim]{sm_optim()}})
 \item errors: character vector of error messages (NA_character_ for successful)

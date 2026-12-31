@@ -197,3 +197,21 @@ test_that("a poor start does not end in a local optimum", {
     }
   }
 })
+
+test_that("no start value or objective reverses a shape", {
+  mae <- function(x, y) mean(abs(x - y))
+  set.seed(12)
+  for (nm in c("exponential", "gradational", "wetting_front", "abrupt")) {
+    f <- shapes[[nm]][[1]]
+    obs <- 40 - 30 * f(1:200, shapes[[nm]][[2]]) + rnorm(200)
+    for (start in list(c(1, 0.02), c(-1, 0.02), c(0, 0.02), c(40, 42), c(42, 40))) {
+      for (objective in list(sm_optim_rmse, mae)) {
+        expect_warning(fit <- sm_optim(obs, start, FUN = f, OPTFUN = objective), "ascending")
+        expect_false(fit$converged)
+        fit <- sm_optim(obs, start, FUN = f, OPTFUN = objective, ascending = FALSE)
+        expect_lt(sm_optim_rmse(fit$fitted, obs), 1.2)
+      }
+    }
+  }
+  expect_equal(sm_optim(5, c(1, 2))$fitted, 5)
+})

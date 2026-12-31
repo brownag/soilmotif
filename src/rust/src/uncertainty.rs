@@ -303,7 +303,7 @@ pub fn bootstrap(
     };
     result.fit = Some(fit.clone());
     if !fit.converged {
-        result.message = if fit.levels.0 == fit.levels.1 {
+        result.message = if fit.flat {
             format!(
                 "The fit is flat: the data do not follow the shape with ascending = {ascending}"
             )

@@ -66,7 +66,7 @@ plot.soilmotif_optimization <- function(x, bootstrap_result = NULL,
     xlim <- range(c(observed, fitted), na.rm = TRUE)
     if (!is.null(bootstrap_result) && bootstrap_result$n_successful > 0) {
       # Include bootstrap predictions in range calculation
-      boot_preds <- .predict_bootstrap(bootstrap_result, x$depths, depths)
+      boot_preds <- .predict_bootstrap(bootstrap_result, depths)
       if (is.matrix(boot_preds)) {
         xlim <- range(c(xlim, boot_preds), na.rm = TRUE)
       }
@@ -88,7 +88,7 @@ plot.soilmotif_optimization <- function(x, bootstrap_result = NULL,
 
   # Add confidence bands first (behind everything else)
   if (!is.null(bootstrap_result) && bootstrap_result$n_successful > 0) {
-    boot_preds <- .predict_bootstrap(bootstrap_result, x$depths, depths)
+    boot_preds <- .predict_bootstrap(bootstrap_result, depths)
 
     if (is.matrix(boot_preds)) {
       # Calculate confidence intervals
@@ -173,7 +173,7 @@ sm_extract_plot_data <- function(optimization_result, bootstrap_result = NULL, d
 
   # Add bootstrap uncertainty if available
   if (!is.null(bootstrap_result) && bootstrap_result$n_successful > 0) {
-    boot_preds <- .predict_bootstrap(bootstrap_result, original_depths, depths)
+    boot_preds <- .predict_bootstrap(bootstrap_result, depths)
 
     if (is.matrix(boot_preds)) {
       result$ci_lower <- apply(boot_preds, 1, quantile, 0.025, na.rm = TRUE)

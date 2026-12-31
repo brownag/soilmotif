@@ -72,17 +72,11 @@ legend("topright",
 
 par(mfrow = c(1, 1), mar = c(5, 5, 4, 2))
 
-# Compute uncertainty envelope
-fitted_envelope_lower <- apply(result$param_samples, 1, function(p) {
-  sm_motif(observed, p)
-}) |> apply(1, quantile, probs = 0.025)
-
-fitted_envelope_upper <- apply(result$param_samples, 1, function(p) {
-  sm_motif(observed, p)
-}) |> apply(1, quantile, probs = 0.975)
+# Mean curve and 95% limits of the bootstrap fits
+band <- augment(result)
 
 # Plot
-plot(observed ~ depths,
+plot(observed, depths,
      main = "Fit with 95% Bootstrap Uncertainty Band",
      xlab = "Property Value",
      ylab = "Depth (cm)",
@@ -92,14 +86,13 @@ plot(observed ~ depths,
      ylim = c(200, 0))
 
 # Add uncertainty band
-polygon(c(fitted_envelope_lower, rev(fitted_envelope_upper)),
+polygon(c(band$.lower, rev(band$.upper)),
         c(depths, rev(depths)),
         col = rgb(0.2, 0.5, 0.8, 0.2),
         border = NA)
 
 # Add best fit
-fitted_mean <- sm_motif(observed, result$summary$param_mean)
-lines(fitted_mean ~ depths, col = "steelblue", lwd = 2.5)
+lines(band$.fitted, depths, col = "steelblue", lwd = 2.5)
 
 legend("bottomleft",
        c("Observed data", "Mean fit", "95% CI"),

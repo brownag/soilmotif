@@ -63,7 +63,7 @@ sm_prepare_ggplot_data <- function(x, bootstrap_result = NULL, depths = NULL) {
 
   # Add bootstrap confidence intervals if available
   if (!is.null(bootstrap_result) && bootstrap_result$n_successful > 0) {
-    boot_preds <- .predict_bootstrap(bootstrap_result, original_depths, depths)
+    boot_preds <- .predict_bootstrap(bootstrap_result, depths)
 
     if (is.matrix(boot_preds)) {
       result$ci_lower <- apply(boot_preds, 1, quantile, 0.025, na.rm = TRUE)

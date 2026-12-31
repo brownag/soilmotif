@@ -15,7 +15,8 @@ sm_batch_get_successful(x, include_rmse = TRUE)
 data.frame with profile_id, params (as list column), and optionally rmse
 }
 \description{
-Extract successful results from batch result
+Profiles without an error. This includes fits that did not converge or are flat; see
+\code{converged} in \code{\link[=sm_as_summary_table]{sm_as_summary_table()}}.
 }
 \seealso{
 \code{\link{sm_batch_optimize_profiles}}, \code{\link{sm_batch_get_failed}}, \code{\link{sm_as_summary_table}}

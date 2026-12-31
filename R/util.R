@@ -43,6 +43,8 @@
     result <- xlim[1] + x_normalized * (xlim[2] - xlim[1])
   }
   
+  if (xlim[1] == xlim[2]) return(rep(xlim[1], length(x)))
+
   # Clamp to xlim bounds for safety
   pmin(pmax(xlim[1], result), xlim[2])
 }
@@ -118,13 +120,13 @@
 }
 
 # Curves of all bootstrap samples (depths x samples)
-.predict_bootstrap <- function(boot, fit_depths, depths) {
+.predict_bootstrap <- function(boot, depths) {
   settings <- boot$settings
   up <- is.null(settings$ascending) || settings$ascending
   FUN <- .get_shape_function(settings$shape_family)
   curves <- vapply(seq_len(nrow(boot$param_samples)), function(i) {
-    .curve_at(fit_depths, sm_motif(boot$observed, boot$param_samples[i, ], FUN = FUN,
-                                   ascending = up, depths = fit_depths,
+    .curve_at(boot$depths, sm_motif(boot$observed, boot$param_samples[i, ], FUN = FUN,
+                                   ascending = up, depths = boot$depths,
                                    levels = boot$level_samples[i, ]), depths)
   }, numeric(length(depths)))
   matrix(curves, nrow = length(depths))
@@ -141,7 +143,7 @@
 }
 
 # Keep a search where the parameters mean something: ordered depths, positive
-# widths, centers inside the profile. The Rust optimizer does the same.
+# widths and rates, centers inside the profile. The Rust optimizer does the same.
 .canonical_params <- function(family, p, depths) {
   lo <- min(depths)
   hi <- max(depths)
@@ -149,13 +151,16 @@
   clamp <- function(v, from, to) pmin(pmax(v, from), to)
   if (length(p) < 2 && family != "abrupt") return(p)
   switch(family,
-    gradational = p[1:2] <- clamp(p[1:2], lo, hi),
+    gradational = ,
     sigmoid = ,
     wetting_front = {
+      # a ramp that starts or ends outside the profile is the same line with other levels
+      beyond <- if (family == "gradational") 0 else width
       p[1:2] <- sort(p[1:2])
-      p[1:2] <- c(clamp(p[1], lo - width, hi), clamp(p[2], lo, hi + width))
+      p[1:2] <- c(clamp(p[1], lo - beyond, hi), clamp(p[2], lo, hi + beyond))
     },
-    exponential = p[2] <- abs(p[2]),
+    # the levels take the place of the surface value
+    exponential = p[1:2] <- c(1, clamp(abs(p[2]), 0.01 / max(width, 1e-9), 1000 / max(width, 1e-9))),
     abrupt = ,
     peak = ,
     minimax = {
@@ -177,7 +182,7 @@
   pairs <- expand.grid(at, at)
   ordered <- as.matrix(pairs[pairs[[1]] < pairs[[2]], ])
   starts <- switch(family,
-    gradational = if (params[1] > params[2]) rbind(ordered, ordered[, 2:1]) else ordered,
+    gradational = ,
     sigmoid = ,
     wetting_front = ordered,
     exponential = cbind(params[1], exp(seq(log(0.01), log(1000), length.out = 30)) / width),
@@ -210,8 +215,9 @@
 
 # TRUE, with a warning, if the data run against the direction of the shape
 .is_flat_fit <- function(observed, levels, family) {
-  flat <- family != "uniform" && levels[2] <= levels[1] &&
-    diff(range(observed)) > 1e-12 * max(abs(observed))
+  spread <- diff(range(observed))
+  flat <- family != "uniform" && spread > 1e-12 * max(abs(observed)) &&
+    levels[2] - levels[1] <= 1e-6 * spread
   if (flat) {
     warning(warningCondition(
       paste0("The fitted curve is flat: the data do not follow the shape in this direction. ",

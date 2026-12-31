@@ -63,7 +63,7 @@ smallest and largest observed value. Use \code{levels = fit$levels} to redraw a 
 
 \item{algorithm}{character. Accepted for compatibility: "auto" (default), "nelder_mead", "lbfgs", "particle_swarm", "simulated_annealing" or "newton_cg". The Rust backend uses Nelder-Mead from several starts, and a line search if there is one parameter to find.}
 
-\item{uncertainty_method}{character. Standard errors of the parameters: "none" (default), "hessian" or "fisher" (least squares covariance of parameters and levels, from second derivatives or from the Jacobian) or "jackknife" (leave one out). Needs \code{use_rust = TRUE}. The errors of the levels are in \code{level_errors}. All three assume independent residuals; for autocorrelated residuals use \code{\link[=sm_optim_bootstrap]{sm_optim_bootstrap()}} with \code{method = "sieve"} or \code{"block"}.}
+\item{uncertainty_method}{character. Standard errors of the parameters: "none" (default), "hessian" or "fisher" (least squares covariance of parameters and levels, from second derivatives or from the Jacobian) or "jackknife" (leave one out). Needs \code{use_rust = TRUE}. The errors of the levels are in \code{level_errors}. A parameter at a limit of the search, such as a ramp that starts at the first depth, gets \code{NaN}. All three assume independent residuals; for autocorrelated residuals use \code{\link[=sm_optim_bootstrap]{sm_optim_bootstrap()}} with \code{method = "sieve"} or \code{"block"}.}
 }
 \value{
 numeric vector or function when \code{as_function=TRUE}. \code{sm_optim()} returns a list with the
@@ -84,7 +84,8 @@ whose one parameter is the level, and \code{scale_method = "anchored"}.
 
 The search uses Nelder-Mead from \code{params} and from the best of a set of starts over the whole
 profile (Brent's method on 0 to 1 for a single parameter). A custom \code{FUN} is searched from \code{params} only.
-For sigmoid and wetting front shapes the two depths are returned in increasing order.
+For sigmoid, wetting front and gradational shapes the two depths are returned in increasing
+order, and only \code{ascending} sets the direction.
 
 With \code{use_rust = TRUE} the built-in shapes are fitted by the Rust backend with
 \code{sm_optim_rmse} or \code{sm_optim_ssq} as the objective. A custom \code{FUN} or \code{OPTFUN}, or
@@ -94,8 +95,8 @@ shape arguments other than \code{ascending}, are fitted in R with a warning.
 
 \itemize{
 \item \strong{Uniform:} Position of the constant between the lowest (0) and highest (1) observed value
-\item \strong{Gradational:} c(start_depth, end_depth); order matters
-\item \strong{Exponential:} c(surface_value, decay_rate); order matters. The surface value has no effect on the curve
+\item \strong{Gradational:} c(start_depth, end_depth); can be sorted
+\item \strong{Exponential:} c(surface_value, decay_rate); order matters. A fit returns 1 for the surface value, because the levels take its place
 \item \strong{Wetting Front:} c(inflection_start, inflection_end); can be sorted
 \item \strong{Abrupt:} c(discontinuity_depth, transition_width); order matters
 \item \strong{Peak:} c(depth_of_max, width, skewness); order matters
