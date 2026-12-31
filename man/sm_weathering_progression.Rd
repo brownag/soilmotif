@@ -22,7 +22,7 @@ Characterizes how weathering indices change with depth.
 \dontrun{
 # Analyze how weathering changes with depth
 indices <- weathering_indices(soil_data)
-trend <- weathering_progression(indices)
+trend <- sm_weathering_progression(indices)
 cat("Weathering trend:", trend, "\n")
 }
 

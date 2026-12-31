@@ -256,9 +256,8 @@ test_that(".ppm_to_oxide function works correctly", {
 })
 
 test_that(".detect_units function works correctly", {
-  # PPM data - realistic values that are below 20 max
-  # (The function logic treats values > 20 as oxides, < 20 as ppm)
-  ppm_data <- data.frame(depth = 0, Al = 8, Fe = 4, Si = 15)
+  # No percentage exceeds 100
+  ppm_data <- data.frame(depth = 0, Al = 80000, Fe = 40000, Si = 300000)
   units <- soilmotif:::.detect_units(ppm_data, c("Al", "Fe", "Si"))
   expect_equal(units, "ppm")
 
@@ -470,4 +469,26 @@ test_that("sm_weathering produces expected patterns", {
 
   # WIP should decrease down-profile (more weathering)
   expect_true(result$WIP[nrow(result)] < result$WIP[1])
+})
+
+test_that("ppm and oxide input of the same soil give the same indices", {
+  ppm <- create_test_data_ppm()
+  oxide <- ppm
+  factors <- c(Al = 1.8895, Fe = 1.4297, Si = 2.1393, K = 1.2046, Ca = 1.3992,
+               Na = 1.3480, Mg = 1.6579)
+  for (el in names(factors)) oxide[[el]] <- ppm[[el]] / 1e4 * factors[[el]]
+
+  a <- suppressMessages(sm_weathering(ppm))
+  b <- suppressMessages(sm_weathering(oxide))
+  expect_equal(as.data.frame(a), as.data.frame(b), tolerance = 1e-8)
+  # both by hand: 100 * 15.116 / (15.116 + 3.6138 + 3.37)
+  expect_equal(a$CIA[1], 68.3987, tolerance = 1e-4)
+  expect_equal(a$FAR[1], 0.8)
+  expect_equal(a$ZrTi[1], 0.06)
+})
+
+test_that("low oxide percentages are not taken for ppm", {
+  low <- data.frame(depth = 0, Al2O3 = 12, Fe2O3 = 6, K2O = 2, Na2O = 1, Zr_ppm = 300)
+  expect_message(r <- sm_weathering(low, indices = "CIA"), "oxide")
+  expect_equal(r$CIA, 80)
 })

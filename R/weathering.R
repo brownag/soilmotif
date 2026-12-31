@@ -125,9 +125,10 @@
 #' @return Character. Either "ppm" or "oxide"
 #' @noRd
 .detect_units <- function(data, element_cols) {
-  # If any value > 10, likely already in wt% form (ppm would be huge)
-  # pXRF typically reports major elements in wt% (range 0-100)
-  # Minor elements might be in ppm (range 0-10000)
+  # A percentage cannot exceed 100. Zr and Ti are often in ppm next to major
+  # oxides in wt%, so decide from the other elements when there are any.
+  major <- element_cols[!grepl("^(Zr|Ti)", element_cols)]
+  if (length(major) > 0) element_cols <- major
 
   values <- as.numeric(unlist(data[element_cols]))
   values <- values[!is.na(values)]
@@ -135,15 +136,7 @@
   if (length(values) == 0) {
     return("unknown")
   }
-
-  max_val <- max(values, na.rm = TRUE)
-
-  # If max value > 20, likely already oxide wt%
-  if (max_val > 20) {
-    return("oxide")
-  } else {
-    return("ppm")
-  }
+  if (max(values) > 100) "ppm" else "oxide"
 }
 
 # ============================================================================
@@ -270,7 +263,8 @@
 #'        If NULL (default), auto-detects common elements (Al, Fe, Si, K, Ca, Na, Mg, Ti, Zr)
 #' @param indices Character vector of indices to compute. Options:
 #'        "CIA", "WIP", "PIA", "SAR", "ZrTi", "FAR", or "all" (default)
-#' @param convert_to_oxides Logical. If TRUE (default) and units appear to be ppm,
+#' @param convert_to_oxides Logical. If TRUE (default) and units appear to be ppm
+#'        (any major element above 100),
 #'        converts to oxide wt% using standard conversion factors
 #' @param parent_Fe_ppm numeric. Reference Fe concentration (ppm) for FAR calculation.
 #'        Default 50000 (granitic parent). Use 110000 for basaltic.
@@ -333,6 +327,12 @@ sm_weathering <- function(data,
   units <- .detect_units(data, element_cols)
   message("Detected units: ", units)
 
+  # ZrTi and FAR are defined on ppm, so keep the values as measured
+  raw <- data
+  if (units == "oxide" && "Fe" %in% element_cols) {
+    raw$Fe <- data$Fe / .ppm_to_oxide("Fe", 1)
+  }
+
   # Convert to oxides if needed
   if (convert_to_oxides && units == "ppm") {
     message("Converting from ppm to oxide wt%...")
@@ -392,7 +392,7 @@ sm_weathering <- function(data,
 
   if ("ZrTi" %in% indices_to_calc) {
     if (all(c("Zr", "Ti") %in% element_cols)) {
-      result$ZrTi <- .calculate_ZrTi(data$Zr, data$Ti)
+      result$ZrTi <- .calculate_ZrTi(raw$Zr, raw$Ti)
     } else {
       warning("Skipping ZrTi: Zr, Ti columns required")
     }
@@ -400,7 +400,7 @@ sm_weathering <- function(data,
 
   if ("FAR" %in% indices_to_calc) {
     if ("Fe" %in% element_cols) {
-      result$FAR <- .calculate_FAR(data$Fe, parent_Fe_ppm)
+      result$FAR <- .calculate_FAR(raw$Fe, parent_Fe_ppm)
     } else {
       warning("Skipping FAR: Fe column required")
     }
@@ -660,10 +660,10 @@ sm_weathering_depletion <- function(data,
 #' Assign Weathering Indices to Horizons
 #'
 #' Aggregates weathering indices within horizons classified by
-#' `horizon_classify_fuzzy()`.
+#' `sm_horizon_classify_fuzzy()`.
 #'
 #' @param indices_df data.frame from `weathering_indices()`
-#' @param fuzzy_classification result from `horizon_classify_fuzzy()`
+#' @param fuzzy_classification result from `sm_horizon_classify_fuzzy()`
 #'
 #' @return data.frame with horizon-level summaries
 #'
@@ -671,8 +671,8 @@ sm_weathering_depletion <- function(data,
 #' \dontrun{
 #' # Compute weathering indices and classify horizons
 #' indices <- weathering_indices(soil_data)
-#' horizons <- horizon_classify_fuzzy(soil_data, n_horizons = 3)
-#' by_horizon <- weathering_by_horizon(indices, horizons)
+#' horizons <- sm_horizon_classify_fuzzy(soil_data, n_horizons = 3)
+#' by_horizon <- sm_weathering_by_horizon(indices, horizons)
 #' }
 #'
 #' @export
@@ -722,7 +722,7 @@ sm_weathering_by_horizon <- function(indices_df, fuzzy_classification) {
 #' \dontrun{
 #' # Analyze how weathering changes with depth
 #' indices <- weathering_indices(soil_data)
-#' trend <- weathering_progression(indices)
+#' trend <- sm_weathering_progression(indices)
 #' cat("Weathering trend:", trend, "\n")
 #' }
 #'

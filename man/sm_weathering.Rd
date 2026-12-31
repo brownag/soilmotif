@@ -24,7 +24,8 @@ If NULL (default), auto-detects common elements (Al, Fe, Si, K, Ca, Na, Mg, Ti, 
 \item{indices}{Character vector of indices to compute. Options:
 "CIA", "WIP", "PIA", "SAR", "ZrTi", "FAR", or "all" (default)}
 
-\item{convert_to_oxides}{Logical. If TRUE (default) and units appear to be ppm,
+\item{convert_to_oxides}{Logical. If TRUE (default) and units appear to be ppm
+(any major element above 100),
 converts to oxide wt\% using standard conversion factors}
 
 \item{parent_Fe_ppm}{numeric. Reference Fe concentration (ppm) for FAR calculation.

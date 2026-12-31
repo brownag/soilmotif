@@ -9,21 +9,21 @@ sm_weathering_by_horizon(indices_df, fuzzy_classification)
 \arguments{
 \item{indices_df}{data.frame from \code{weathering_indices()}}
 
-\item{fuzzy_classification}{result from \code{horizon_classify_fuzzy()}}
+\item{fuzzy_classification}{result from \code{sm_horizon_classify_fuzzy()}}
 }
 \value{
 data.frame with horizon-level summaries
 }
 \description{
 Aggregates weathering indices within horizons classified by
-\code{horizon_classify_fuzzy()}.
+\code{sm_horizon_classify_fuzzy()}.
 }
 \examples{
 \dontrun{
 # Compute weathering indices and classify horizons
 indices <- weathering_indices(soil_data)
-horizons <- horizon_classify_fuzzy(soil_data, n_horizons = 3)
-by_horizon <- weathering_by_horizon(indices, horizons)
+horizons <- sm_horizon_classify_fuzzy(soil_data, n_horizons = 3)
+by_horizon <- sm_weathering_by_horizon(indices, horizons)
 }
 
 }
