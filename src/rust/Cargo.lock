@@ -772,7 +772,7 @@ checksum = "0c790de23124f9ab44544d7ac05d60440adc586479ce501c1d6d7da3cd8c9cf5"
 name = "soilmotif-arrow"
 version = "0.1.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "c06f27c183cfbcc681ec1dc2f1c687f5dc1230a00bd0544fc823018e9867b4d7"
+checksum = "63fff0c20e62ea16c0951695b1948dc5b8f68c9f54ef45e0f708ddee771adb76"
 dependencies = [
  "arrow-array",
  "arrow-buffer",
@@ -786,7 +786,7 @@ dependencies = [
 name = "soilmotif-core"
 version = "0.1.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "8e4c19f70181259394bfe3c123241fe530d95435f06fc7f017c504419d6f00c6"
+checksum = "211665d87728d66f644be9074243ce31a2925714b7de9ef98f3dbfa7284dc519"
 dependencies = [
  "libm",
 ]
@@ -814,7 +814,7 @@ dependencies = [
 name = "soilmotif-simd"
 version = "0.1.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "3f9dad2ce52c6996dffb25de1b686584b3f51ca9b02edbed3a7680be0c828a27"
+checksum = "6ffdfc089e7d9ee3874a767c381e85ecfb33a6ecf34def282954cad5a1957c8f"
 dependencies = [
  "fearless_simd",
  "libm",
