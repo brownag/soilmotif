@@ -2,8 +2,7 @@ name: R-CMD-check
 
 on:
   push:
-    # feat/rust-core can go once it is merged into main
-    branches: [main, feat/rust-core]
+    branches: [main]
   pull_request:
     branches: [main]
   workflow_dispatch:
