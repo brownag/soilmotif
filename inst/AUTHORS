@@ -156,6 +156,10 @@ instant 0.1.13
   authors: sebcrozet <developer@crozet.re>
   license: BSD-3-Clause
 
+itoa 1.0.19
+  authors: David Tolnay <dtolnay@gmail.com>
+  license: MIT OR Apache-2.0
+
 js-sys 0.3.107
   authors: The wasm-bindgen Developers
   license: MIT OR Apache-2.0
@@ -175,6 +179,10 @@ log 0.4.35
 matrixmultiply 0.3.11
   authors: bluss; R. Janis Goldschmidt
   license: MIT/Apache-2.0
+
+memchr 2.8.4
+  authors: Andrew Gallant <jamslam@gmail.com>; bluss
+  license: Unlicense OR MIT
 
 ndarray 0.16.1
   authors: Ulrik Sverdrup "bluss"; Jim Turner
@@ -284,6 +292,10 @@ rustversion 1.0.23
   authors: David Tolnay <dtolnay@gmail.com>
   license: MIT OR Apache-2.0
 
+ryu 1.0.23
+  authors: David Tolnay <dtolnay@gmail.com>
+  license: Apache-2.0 OR BSL-1.0
+
 savvy 0.11.0
   authors: Hiroaki Yutani
   license: MIT
@@ -300,12 +312,40 @@ savvy-macro 0.11.0
   authors: Hiroaki Yutani
   license: MIT
 
+serde 1.0.230
+  authors: Erick Tryzelaar <erick.tryzelaar@gmail.com>; David Tolnay <dtolnay@gmail.com>
+  license: MIT OR Apache-2.0
+
+serde_core 1.0.230
+  authors: Erick Tryzelaar <erick.tryzelaar@gmail.com>; David Tolnay <dtolnay@gmail.com>
+  license: MIT OR Apache-2.0
+
+serde_derive 1.0.230
+  authors: Erick Tryzelaar <erick.tryzelaar@gmail.com>; David Tolnay <dtolnay@gmail.com>
+  license: MIT OR Apache-2.0
+
+serde_json 1.0.140
+  authors: Erick Tryzelaar <erick.tryzelaar@gmail.com>; David Tolnay <dtolnay@gmail.com>
+  license: MIT OR Apache-2.0
+
 shlex 2.0.1
   authors: comex <comexk@gmail.com>; Fenhl <fenhl@fenhl.net>; Adrian Taylor <adetaylor@chromium.org>; Alex Touchet <alextouchet@outlook.com>; Daniel Parks <dp+git@oxidized.org>; Garrett Berg <googberg@gmail.com>
   license: MIT OR Apache-2.0
 
 slab 0.4.12
   authors: Carl Lerche <me@carllerche.com>
+  license: MIT
+
+soilmotif-arrow 0.1.0
+  authors:
+  license: MIT
+
+soilmotif-core 0.1.0
+  authors:
+  license: MIT
+
+soilmotif-simd 0.1.0
+  authors:
   license: MIT
 
 syn 2.0.119
@@ -338,10 +378,6 @@ version_check 0.9.5
 
 wasi 0.11.1+wasi-snapshot-preview1
   authors: The Cranelift Project Developers
-  license: Apache-2.0 WITH LLVM-exception OR Apache-2.0 OR MIT
-
-wasip2 1.0.1+wasi-0.2.4
-  authors:
   license: Apache-2.0 WITH LLVM-exception OR Apache-2.0 OR MIT
 
 wasip2 1.0.4+wasi-0.2.12
@@ -391,10 +427,6 @@ windows-result 0.3.4
 windows-strings 0.4.2
   authors: Microsoft
   license: MIT OR Apache-2.0
-
-wit-bindgen 0.46.0
-  authors: Alex Crichton <alex@alexcrichton.com>
-  license: Apache-2.0 WITH LLVM-exception OR Apache-2.0 OR MIT
 
 wit-bindgen 0.57.1
   authors: Alex Crichton <alex@alexcrichton.com>
