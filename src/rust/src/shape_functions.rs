@@ -5,7 +5,7 @@
 //! `Vec`-returning, string-dispatched API used by the optimizer, batch and
 //! uncertainty code, allocating output and scratch locally per call.
 //!
-//! Legacy compatibility shims: uniform stays unclamped (level and gradient 1),
+//! Legacy compatibility shims: uniform stays unclamped (gradient 1, or -1 when descending),
 //! extra trailing parameters are ignored, abrupt
 //! widths below `1e-6` are hard steps and larger widths are floored at `0.1`,
 //! and peak/minimax widths are floored at `1e-6` instead of erroring.
@@ -128,13 +128,12 @@ fn run_eval(
     params: &[f64],
     ascending: bool,
 ) -> Result<Vec<f64>, String> {
-    // Legacy uniform ignored `ascending`.
-    let ascending = ascending || kind == ShapeKind::Uniform;
     let p = legacy_params(kind, params);
     if kind == ShapeKind::Uniform {
         // Legacy level is unclamped; core clamps to [0, 1], which makes the
         // optimizer cost flat outside that range (simulated annealing drifts).
-        return Ok(vec![p[0]; x.len()]);
+        let level = if ascending { p[0] } else { 1.0 - p[0] };
+        return Ok(vec![level; x.len()]);
     }
     // legacy compat: R and the legacy optimizer accept start >= end
     if is_reversed_wetting_front(kind, &p) {
@@ -153,11 +152,9 @@ fn run_gradient(
     params: &[f64],
     ascending: bool,
 ) -> Result<Vec<Vec<f64>>, String> {
-    // Legacy uniform ignored `ascending`.
-    let ascending = ascending || kind == ShapeKind::Uniform;
     let p = legacy_params(kind, params);
     if kind == ShapeKind::Uniform {
-        return Ok(vec![vec![1.0]; x.len()]);
+        return Ok(vec![vec![if ascending { 1.0 } else { -1.0 }]; x.len()]);
     }
     // legacy compat: R and the legacy optimizer accept start >= end
     if is_reversed_wetting_front(kind, &p) {

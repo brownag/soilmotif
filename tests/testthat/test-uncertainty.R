@@ -353,3 +353,27 @@ test_that("bootstrap samples vary for every shape", {
     expect_true(any(apply(b$param_samples, 2, sd) > 0))
   }
 })
+
+test_that("jackknife matches leave-one-out refits on the original scale", {
+  set.seed(5)
+  d <- seq(5, 200, by = 5)
+  obs <- 10 + 30 * plogis(d, 90, 12) + rnorm(40)
+  fit <- sm_optim(obs, c(80, 10), FUN = sm_shape_abrupt, depths = d, use_rust = TRUE,
+                  uncertainty_method = "jackknife")
+  curve <- function(p) min(obs) + diff(range(obs)) * plogis(d, p[1], p[2])
+  loo <- vapply(seq_along(d), function(i) {
+    optim(c(90, 12), function(p) sum((curve(p) - obs)[-i]^2),
+          control = list(reltol = 1e-14, maxit = 2000))$par
+  }, numeric(2))
+  ref <- sqrt(39 / 40 * rowSums((loo - rowMeans(loo))^2))
+  expect_equal(fit$std_errors, ref, tolerance = 0.02)
+})
+
+test_that("a descending uniform bootstrap keeps the mean", {
+  set.seed(6)
+  obs <- rnorm(100, 13, 2)
+  b <- sm_optim_bootstrap(obs, 1:100, 0.5, "uniform", n_bootstrap = 100, seed = 1)
+  a <- augment(b)
+  expect_true(all(a$.lower < mean(obs) & a$.upper > mean(obs)))
+  expect_lt(b$original_fit$rmse, sd(obs))
+})

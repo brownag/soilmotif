@@ -65,7 +65,7 @@ plot.soilmotif_optimization <- function(x, bootstrap_result = NULL,
     xlim <- range(c(observed, fitted), na.rm = TRUE)
     if (!is.null(bootstrap_result) && bootstrap_result$n_successful > 0) {
       # Include bootstrap predictions in range calculation
-      boot_preds <- .predict_bootstrap(bootstrap_result, observed, depths)
+      boot_preds <- .predict_bootstrap(bootstrap_result, observed, x$depths, depths)
       if (is.matrix(boot_preds)) {
         xlim <- range(c(xlim, boot_preds), na.rm = TRUE)
       }
@@ -87,7 +87,7 @@ plot.soilmotif_optimization <- function(x, bootstrap_result = NULL,
 
   # Add confidence bands first (behind everything else)
   if (!is.null(bootstrap_result) && bootstrap_result$n_successful > 0) {
-    boot_preds <- .predict_bootstrap(bootstrap_result, observed, depths)
+    boot_preds <- .predict_bootstrap(bootstrap_result, observed, x$depths, depths)
 
     if (is.matrix(boot_preds)) {
       # Calculate confidence intervals
@@ -149,7 +149,7 @@ sm_extract_plot_data <- function(optimization_result, bootstrap_result = NULL, d
   if (is.null(depths)) depths <- original_depths
 
   # If custom depths provided, subset or interpolate data
-  if (!is.null(depths) && length(depths) != length(original_depths)) {
+  if (!isTRUE(all.equal(depths, original_depths))) {
     indices <- match(depths, original_depths)
     if (all(!is.na(indices)) && length(indices) == length(depths)) {
       # Subset existing data
@@ -158,7 +158,7 @@ sm_extract_plot_data <- function(optimization_result, bootstrap_result = NULL, d
     } else {
       # Interpolate/re-evaluate
       observed <- approx(original_depths, observed, depths, rule = 2)$y
-      fitted <- .predict_fit(optimization_result, depths)
+      fitted <- .curve_at(original_depths, fitted, depths)
     }
   }
 
@@ -172,7 +172,7 @@ sm_extract_plot_data <- function(optimization_result, bootstrap_result = NULL, d
 
   # Add bootstrap uncertainty if available
   if (!is.null(bootstrap_result) && bootstrap_result$n_successful > 0) {
-    boot_preds <- .predict_bootstrap(bootstrap_result, scale_data, depths)
+    boot_preds <- .predict_bootstrap(bootstrap_result, scale_data, original_depths, depths)
 
     if (is.matrix(boot_preds)) {
       result$ci_lower <- apply(boot_preds, 1, quantile, 0.025, na.rm = TRUE)

@@ -136,7 +136,8 @@ glance.soilmotif_optimization <- function(x, ...) {
 #' Compatible with broom package workflows when broom is installed.
 #'
 #' @param x A soilmotif optimization result (object of class "soilmotif_optimization")
-#' @param newdata Optional new depth values; if NULL, uses original depths
+#' @param newdata Optional new depth values; if NULL, uses original depths. The fitted curve is
+#'   interpolated at new depths, and keeps its end value outside the fitted range
 #' @param ... Additional arguments (unused)
 #' @return A data.frame with observed, predicted, and residual values
 #' @export
@@ -165,7 +166,7 @@ augment.soilmotif_optimization <- function(x, newdata = NULL, ...) {
   } else {
     depths_aug <- newdata
     observed_aug <- rep(NA_real_, length(newdata))  # No observed data for new depths
-    fitted_aug <- .predict_fit(x, newdata)
+    fitted_aug <- .curve_at(depths, fitted, newdata)
   }
 
   # Calculate residuals where we have observed data
@@ -293,7 +294,8 @@ glance.bootstrap_result <- function(x, ...) {
 #' Compatible with broom package workflows when broom is installed.
 #'
 #' @param x A bootstrap_result object from sm_optim_bootstrap()
-#' @param newdata Optional new depth values; if NULL, uses original depths
+#' @param newdata Optional new depth values; if NULL, uses original depths. The fitted curve is
+#'   interpolated at new depths, and keeps its end value outside the fitted range
 #' @param ... Additional arguments (unused)
 #' @return A data.frame with predicted values and uncertainty intervals
 #' @export
@@ -314,7 +316,7 @@ augment.bootstrap_result <- function(x, newdata = NULL, ...) {
     stop("bootstrap result has no observed data; run sm_optim_bootstrap() again")
   }
   depths <- if (is.null(newdata)) x$depths else newdata
-  predictions <- .predict_bootstrap(x, x$observed, depths)
+  predictions <- .predict_bootstrap(x, x$observed, x$depths, depths)
 
   # Calculate prediction intervals
   # Use row-wise quantiles

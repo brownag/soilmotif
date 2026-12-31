@@ -717,7 +717,8 @@ pub fn optimize_on_scale(
         }
     };
 
-    optimize_grid_search(
+    // The grid is coarse: its best point is a last resort, not an optimum
+    let mut last_resort = optimize_grid_search(
         observed,
         x,
         &param_ranges,
@@ -725,7 +726,9 @@ pub fn optimize_on_scale(
         ascending,
         objective,
         range,
-    )
+    )?;
+    last_resort.converged = false;
+    Ok(last_resort)
 }
 
 /// Optimize with uncertainty quantification
@@ -785,7 +788,7 @@ pub fn optimize_with_uncertainty(
         "jackknife" => compute_jackknife_uncertainty(
             observed,
             x,
-            initial_params,
+            &result.params,
             shape_type,
             ascending,
             objective,
@@ -902,6 +905,9 @@ fn compute_jackknife_uncertainty(
         return Err("Need at least 2 observations for Jackknife".to_string());
     }
 
+    // Same scale for every refit, as in the bootstrap
+    let range = value_range(observed);
+
     // Collect jackknife parameter estimates via parallel processing
     use rayon::prelude::*;
     let jackknife_params = (0..n_obs)
@@ -923,13 +929,14 @@ fn compute_jackknife_uncertainty(
                 .collect();
 
             // Re-optimize on leave-one-out dataset
-            optimize_with_fallback(
+            optimize_on_scale(
                 &observed_loo,
                 &x_loo,
                 initial_params,
                 shape_type,
                 ascending,
                 objective.clone(),
+                range,
             )
             .map(|r| r.params)
         })

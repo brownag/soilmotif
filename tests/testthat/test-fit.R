@@ -47,7 +47,10 @@ shapes <- list(
   sigmoid = list(sm_shape_sigmoid, c(40, 120), c(30, 140)),
   wetting_front = list(sm_shape_wetting_front, c(40, 120), c(30, 140)),
   abrupt = list(sm_shape_abrupt, c(90, 8), c(80, 10)),
-  peak = list(sm_shape_peak, c(90, 25), c(80, 30))
+  peak = list(sm_shape_peak, c(90, 25), c(80, 30)),
+  uniform = list(sm_shape_uniform, 0.3, 0.5),
+  exponential = list(sm_shape_exponential, c(1, 0.02), c(1, 0.03)),
+  minimax = list(sm_shape_minimax, c(40, 20, 120, 25), c(45, 18, 110, 30))
 )
 
 test_that("Rust fits the shape and direction it was given", {
@@ -55,9 +58,15 @@ test_that("Rust fits the shape and direction it was given", {
     for (up in c(TRUE, FALSE)) {
       f <- shapes[[nm]][[1]]
       obs <- 5 + 30 * f(1:200, shapes[[nm]][[2]], ascending = up)
+      if (nm == "uniform") obs <- obs + rep(c(-1, 1), 100)
       fit <- sm_optim(obs, shapes[[nm]][[3]], FUN = f, ascending = up, use_rust = TRUE)
       expect_equal(fit$shape_family, nm)
-      expect_lt(sm_optim_rmse(fit$fitted, obs), 0.5)
+      in_r <- sm_optim(obs, shapes[[nm]][[3]], FUN = f, ascending = up)
+      if (nm != "minimax") {  # its scaled range is too narrow to fit any data
+        expect_lt(sm_optim_rmse(fit$fitted, obs), if (nm == "uniform") 1.01 else 0.5)
+      }
+      expect_equal(fit$fitted, sm_motif(obs, fit$params, FUN = f, ascending = up, depths = 1:200))
+      expect_lt(abs(sm_optim_rmse(fit$fitted, obs) - sm_optim_rmse(in_r$fitted, obs)), 0.1)
     }
   }
 })
@@ -100,4 +109,11 @@ test_that("depths are used for the fit", {
     expect_length(fit$fitted, length(d))
     expect_equal(fit$params, c(60, 100), tolerance = 0.02)
   }
+})
+
+test_that("a Rust fit without a finite curve falls back to R", {
+  obs <- 5 + 30 * sm_shape_sigmoid(1:200, c(40, 120))
+  fit <- suppressWarnings(sm_optim(obs, c(100, 20), FUN = sm_shape_peak,
+                                   ascending = FALSE, use_rust = TRUE))
+  expect_true(all(is.finite(fit$fitted)))
 })

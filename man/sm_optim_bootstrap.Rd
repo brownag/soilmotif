@@ -51,7 +51,7 @@ If method="auto", uses parametric if length(observed) <= sieve_threshold, else s
 Only applies when method="auto": if "auto", sieve falls back to parametric on AR(1) fit failure}
 
 \item{strict}{Logical controlling fallback behavior (deprecated in favor of fallback_strategy).
-If TRUE and method="auto", falls back on AR(1) failure; if FALSE, errors (default: FALSE)}
+If TRUE and method="auto", an AR(1) failure is an error instead of a fallback (default: FALSE)}
 
 \item{max_retries}{Accepted for compatibility; fits are not retried}
 

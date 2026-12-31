@@ -9,7 +9,8 @@
 \arguments{
 \item{x}{A bootstrap_result object from sm_optim_bootstrap()}
 
-\item{newdata}{Optional new depth values; if NULL, uses original depths}
+\item{newdata}{Optional new depth values; if NULL, uses original depths. The fitted curve is
+interpolated at new depths, and keeps its end value outside the fitted range}
 
 \item{...}{Additional arguments (unused)}
 }

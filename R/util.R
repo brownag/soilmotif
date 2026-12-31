@@ -109,23 +109,22 @@
   "custom"
 }
 
-# Evaluate a fit at any depths, with the shape arguments it was fitted with
-.predict_fit <- function(fit, depths) {
-  FUN <- fit$shape_function
-  if (is.null(FUN)) FUN <- .get_shape_function(fit$shape_family)
-  args <- c(list(fit$observed, fit$params, FUN = FUN, as_function = TRUE,
-                 scale_method = if (is.null(fit$scale_method)) "proportional" else fit$scale_method),
-            fit$shape_args)
-  do.call(sm_motif, args)(depths)
+# Several shapes scale or clamp to the depths they are evaluated at, so a curve is
+# always evaluated at the depths of the fit and interpolated from there. Depths
+# outside the fit take the value at its end.
+.curve_at <- function(fit_depths, values, depths) {
+  if (identical(as.numeric(fit_depths), as.numeric(depths))) return(values)
+  stats::approx(fit_depths, values, xout = depths, rule = 2)$y
 }
 
 # Curves of all bootstrap samples on the scale of `observed` (depths x samples)
-.predict_bootstrap <- function(boot, observed, depths) {
+.predict_bootstrap <- function(boot, observed, fit_depths, depths) {
   settings <- boot$settings
   up <- is.null(settings$ascending) || settings$ascending
   FUN <- .get_shape_function(settings$shape_family)
-  vapply(seq_len(nrow(boot$param_samples)), function(i) {
-    sm_motif(observed, boot$param_samples[i, ], FUN = FUN, ascending = up,
-             as_function = TRUE)(depths)
+  curves <- vapply(seq_len(nrow(boot$param_samples)), function(i) {
+    .curve_at(fit_depths, sm_motif(observed, boot$param_samples[i, ], FUN = FUN,
+                                   ascending = up, depths = fit_depths), depths)
   }, numeric(length(depths)))
+  matrix(curves, nrow = length(depths))
 }

@@ -249,6 +249,30 @@ test_that("methods handle edge cases gracefully", {
   expect_equal(tidy_small$term, c("param_1", "param_2"))
 })
 
+test_that("augment(newdata) agrees with the fit for every shape", {
+  init <- list(sigmoid = c(30, 140), gradational = c(30, 140), exponential = c(1, 0.02),
+               abrupt = c(80, 10), peak = c(80, 30), minimax = c(40, 20, 110, 25))
+  for (nm in names(init)) {
+    FUN <- soilmotif:::.get_shape_function(nm)
+    set.seed(4)
+    obs <- 5 + 35 * FUN(1:200, init[[nm]], ascending = FALSE) + rnorm(200)
+    b <- sm_optim_bootstrap(obs, 1:200, init[[nm]], nm, n_bootstrap = 10, seed = 1)
+    for (sc in c("proportional", "anchored")) {
+      fit <- sm_optim(obs, init[[nm]], FUN = FUN, ascending = FALSE, scale_method = sc)
+      for (at in list(30, c(5, 15, 25), c(10, 30.5, 190))) {
+        expect_equal(augment(fit, newdata = at)$.fitted, approx(1:200, fit$fitted, at)$y)
+        full <- augment(b)
+        some <- augment(b, newdata = at)
+        if (all(at == round(at))) expect_equal(some$.lower, full$.lower[at])
+        expect_equal(nrow(some), length(at))
+        p <- sm_prepare_ggplot_data(fit, b, depths = at)
+        expect_equal(p$ci_upper, some$.upper)
+        expect_equal(sm_extract_plot_data(fit, depths = at, bootstrap_result = b)$ci_upper, some$.upper)
+      }
+    }
+  }
+})
+
 test_that("augment(newdata) works for any number of depths and keeps the direction", {
   obs <- 5 + 30 * sm_shape_sigmoid(1:200, c(40, 120), ascending = FALSE)
   for (rust in c(TRUE, FALSE)) {

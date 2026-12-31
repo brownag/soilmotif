@@ -49,7 +49,7 @@ sm_prepare_ggplot_data <- function(x, bootstrap_result = NULL, depths = NULL) {
   if (is.null(depths)) depths <- original_depths
 
   # If custom depths provided, interpolate data
-  if (!is.null(depths) && length(depths) != length(original_depths)) {
+  if (!isTRUE(all.equal(depths, original_depths))) {
     # Interpolate observed and fitted to new depths
     observed <- approx(original_depths, observed, depths, rule = 2)$y
     fitted <- approx(original_depths, fitted, depths, rule = 2)$y
@@ -63,7 +63,7 @@ sm_prepare_ggplot_data <- function(x, bootstrap_result = NULL, depths = NULL) {
 
   # Add bootstrap confidence intervals if available
   if (!is.null(bootstrap_result) && bootstrap_result$n_successful > 0) {
-    boot_preds <- .predict_bootstrap(bootstrap_result, x$observed, depths)
+    boot_preds <- .predict_bootstrap(bootstrap_result, x$observed, original_depths, depths)
 
     if (is.matrix(boot_preds)) {
       result$ci_lower <- apply(boot_preds, 1, quantile, 0.025, na.rm = TRUE)

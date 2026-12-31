@@ -24,7 +24,7 @@
 #' @param fallback_strategy Character string for fallback behavior ("auto", "explicit", "strict").
 #'   Only applies when method="auto": if "auto", sieve falls back to parametric on AR(1) fit failure
 #' @param strict Logical controlling fallback behavior (deprecated in favor of fallback_strategy).
-#'   If TRUE and method="auto", falls back on AR(1) failure; if FALSE, errors (default: FALSE)
+#'   If TRUE and method="auto", an AR(1) failure is an error instead of a fallback (default: FALSE)
 #' @param max_retries Accepted for compatibility; fits are not retried
 #' @param parallel Logical whether to use parallel processing (default: TRUE)
 #' @param ascending Logical indicating whether the modeled profile increases with depth
@@ -164,7 +164,7 @@ sm_optim_bootstrap <- function(
   }
 
   # Normalize shape_family aliases to canonical names (e.g., "sigmoid" -> "wetting_front")
-  # This matches the behavior in sm_optim_dispatch()
+  # This matches the behavior in sm_optim()
   shape_family_normalized <- switch(shape_family,
     "sigmoid" = "wetting_front",
     "wetting_front" = "wetting_front",

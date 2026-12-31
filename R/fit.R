@@ -356,10 +356,7 @@ sm_optim_r_impl <- function(observed, params, ...,
     observed = observed,
     depths = depth_vector,
     shape_family = .shape_family_name(FUN),
-    shape_function = FUN,
-    shape_args = list(...),
-    scale_method = scale_method,
-    objective = if (identical(OPTFUN, sm_optim_ssq)) "sse" else "rmse",
+    objective = if (identical(OPTFUN, sm_optim_ssq)) "sse" else if (identical(OPTFUN, sm_optim_rmse)) "rmse" else "custom",
     algorithm = "nelder_mead",
     converged = fit$convergence == 0,
     message = if (fit$convergence == 0) "Optimization completed successfully" else "Optimization may not have converged"
@@ -473,15 +470,17 @@ sm_optim <- function(observed, params, ..., FUN = sm_shape_sigmoid,
     warning("Standard errors could not be computed for this fit", call. = FALSE)
   }
 
+  fitted <- sm_motif(observed, res$params, FUN = FUN, depths = depths, ...)
+  if (!all(is.finite(fitted))) {
+    stop("the fitted parameters give no finite curve")
+  }
+
   structure(list(
-    fitted = sm_motif(observed, res$params, FUN = FUN, depths = depths, ...),
+    fitted = fitted,
     params = res$params,
     observed = observed,
     depths = depths,
     shape_family = family,
-    shape_function = FUN,
-    shape_args = shape_args,
-    scale_method = "proportional",
     objective = objective,
     algorithm = algorithm,
     converged = res$converged,
