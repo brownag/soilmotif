@@ -215,3 +215,37 @@ test_that("no start value or objective reverses a shape", {
   }
   expect_equal(sm_optim(5, c(1, 2))$fitted, 5)
 })
+
+test_that("narrow transitions at the ends of a profile are found", {
+  cases <- list(list(sm_shape_sigmoid, c(1, 3)), list(sm_shape_sigmoid, c(96, 100)),
+                list(sm_shape_sigmoid, c(97.3, 100)),
+                list(sm_shape_gradational, c(90, 93)), list(sm_shape_gradational, c(90, 98)),
+                list(sm_shape_gradational, c(94, 96)), list(sm_shape_peak, c(98, 2)),
+                list(sm_shape_peak, c(98, 8)), list(sm_shape_peak, c(2, 2)))
+  for (case in cases) {
+    obs <- 10 + 30 * case[[1]](1:100, case[[2]])
+    for (rust in c(FALSE, TRUE)) {
+      fit <- sm_optim(obs, c(20, 80), FUN = case[[1]], use_rust = rust)
+      expect_lt(sm_optim_rmse(fit$fitted, obs), 1e-2)
+    }
+  }
+})
+
+test_that("sm_optim() takes the depths from ylim", {
+  obs <- 10 + 30 * sm_shape_sigmoid(51:150, c(80, 120))
+  for (rust in c(FALSE, TRUE)) {
+    fit <- sm_optim(obs, c(70, 130), ylim = c(51, 150), use_rust = rust)
+    expect_equal(fit$depths, 51:150)
+    expect_equal(fit$params, c(80, 120), tolerance = 1e-3)
+  }
+  expect_error(sm_optim(obs, c(70, 130), ylim = c(1, 200)), "same length")
+})
+
+test_that("missing values and anchored fits against the data are reported", {
+  for (scale in c("proportional", "anchored")) {
+    expect_length(sm_motif(c(1, NA, 3, 4), c(2, 3), depths = 1:4, scale_method = scale), 4)
+  }
+  obs <- 40 - 30 * sm_shape_sigmoid(1:100, c(30, 60))
+  expect_warning(fit <- sm_optim(obs, c(10, 50), scale_method = "anchored"), "ascending")
+  expect_false(fit$converged)
+})

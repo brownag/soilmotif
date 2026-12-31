@@ -10,6 +10,7 @@ sm_fit_batch_profiles(
   ascending = TRUE,
   use_rust = TRUE,
   objective_type = "rmse",
+  x = NULL,
   ...
 )
 }
@@ -24,6 +25,8 @@ Alternatively, list of numeric vectors (profiles only).}
 \item{use_rust}{logical use Rust backend (default TRUE if available)}
 
 \item{objective_type}{character objective function}
+
+\item{x}{numeric vector of depths, by default the \code{depth} column}
 
 \item{...}{additional arguments to sm_batch_optimize_profiles}
 }

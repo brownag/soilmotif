@@ -32,8 +32,8 @@ If NULL, assumes \code{1:length(profiles[[1]])}.}
 \value{
 list (S3 class "batch_result") with elements:
 \itemize{
-\item profile_ids: integer vector of profile indices (0-based)
-\item params: list of numeric vectors (NULL for failed profiles)
+\item profile_ids: integer vector of profile indices
+\item params: list of numeric vectors (\code{NaN} for failed profiles)
 \item levels: list of the fitted lower and upper level of each profile
 \item rmse_values: numeric vector of objective values, for \code{"rmse"} and \code{"mae"} in the units of the data
 \item converged: logical vector of convergence flags. FALSE also if the fitted curve is flat because the

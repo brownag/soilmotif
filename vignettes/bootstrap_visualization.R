@@ -63,8 +63,7 @@ hist(result_block$param_samples[, 1],
      border = "white",
      breaks = 20)
 abline(v = result_block$summary$param_mean[1],
-       col = "red", lwd = 2, lty = 2,
-       label = paste0("Mean = ", round(result_block$summary$param_mean[1], 2)))
+       col = "red", lwd = 2, lty = 2)
 legend("topright",
        c(paste0("Mean = ", round(result_block$summary$param_mean[1], 2)),
          paste0("SD = ", round(result_block$summary$param_sd[1], 2))),

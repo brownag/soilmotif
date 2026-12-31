@@ -43,7 +43,7 @@
     result <- xlim[1] + x_normalized * (xlim[2] - xlim[1])
   }
   
-  if (xlim[1] == xlim[2]) return(rep(xlim[1], length(x)))
+  if (isTRUE(xlim[1] == xlim[2])) return(rep(xlim[1], length(x)))
 
   # Clamp to xlim bounds for safety
   pmin(pmax(xlim[1], result), xlim[2])
@@ -148,7 +148,12 @@
   lo <- min(depths)
   hi <- max(depths)
   width <- hi - lo
-  clamp <- function(v, from, to) pmin(pmax(v, from), to)
+  # unlike a clamp, this gives the search a slope to come back from outside
+  reflect <- function(v, from, to) {
+    span <- max(to - from, 1e-300)
+    t <- pmin(pmax(v - from, -1e9 * span), 1e9 * span) %% (2 * span)
+    ifelse(v >= from & v <= to, v, from + pmin(t, 2 * (to - from) - t))
+  }
   if (length(p) < 2 && family != "abrupt") return(p)
   switch(family,
     gradational = ,
@@ -157,18 +162,18 @@
       # a ramp that starts or ends outside the profile is the same line with other levels
       beyond <- if (family == "gradational") 0 else width
       p[1:2] <- sort(p[1:2])
-      p[1:2] <- c(clamp(p[1], lo - beyond, hi), clamp(p[2], lo, hi + beyond))
+      p[1:2] <- sort(c(reflect(p[1], lo - beyond, hi), reflect(p[2], lo, hi + beyond)))
     },
     # the levels take the place of the surface value
-    exponential = p[1:2] <- c(1, clamp(abs(p[2]), 0.01 / max(width, 1e-9), 1000 / max(width, 1e-9))),
+    exponential = p[1:2] <- c(1, reflect(abs(p[2]), 0.01 / max(width, 1e-9), 1000 / max(width, 1e-9))),
     abrupt = ,
     peak = ,
     minimax = {
       centers <- seq(1, min(length(p), 4), by = 2)
-      p[centers] <- clamp(p[centers], lo, hi)
+      p[centers] <- reflect(p[centers], lo, hi)
       widths <- centers[centers < length(p)] + 1
       floor <- if (family == "abrupt") 0.1 else 1e-6
-      p[widths] <- clamp(abs(p[widths]), floor, max(2 * width, floor))
+      p[widths] <- reflect(abs(p[widths]), floor, max(2 * width, floor))
     }
   )
   p
@@ -177,8 +182,9 @@
 # Starts that cover the profile, for shapes with several optima (a list of vectors).
 # The Rust optimizer uses the same ones.
 .candidate_starts <- function(family, params, depths) {
-  at <- seq(min(depths), max(depths), length.out = 9)
   width <- max(depths) - min(depths)
+  # closer together near the ends, where a narrow transition has few depths
+  at <- min(depths) + width * c(0, 0.02, 0.05, 1:7 / 8, 0.95, 0.98, 1)
   pairs <- expand.grid(at, at)
   ordered <- as.matrix(pairs[pairs[[1]] < pairs[[2]], ])
   starts <- switch(family,
@@ -214,10 +220,10 @@
 }
 
 # TRUE, with a warning, if the data run against the direction of the shape
-.is_flat_fit <- function(observed, levels, family) {
+.is_flat_fit <- function(observed, fitted, family) {
   spread <- diff(range(observed))
   flat <- family != "uniform" && spread > 1e-12 * max(abs(observed)) &&
-    levels[2] - levels[1] <= 1e-6 * spread
+    isTRUE(diff(range(fitted)) <= 1e-6 * spread)
   if (flat) {
     warning(warningCondition(
       paste0("The fitted curve is flat: the data do not follow the shape in this direction. ",
@@ -225,4 +231,16 @@
       class = "soilmotif_flat_fit"))
   }
   flat
+}
+
+# Depths of a fit: given, or every 1 cm over `ylim`, or from 1 cm down
+.fit_depths <- function(observed, depths, ylim) {
+  if (is.null(depths)) {
+    depths <- if (is.null(ylim)) seq_along(observed) else seq(ylim[1], ylim[2])
+  }
+  if (length(depths) != length(observed)) {
+    stop("depths and observed must have the same length. ",
+         "Got lengths ", length(depths), " and ", length(observed), ".")
+  }
+  depths
 }

@@ -99,8 +99,7 @@ sm_fit_motif_auto <- function(x,
       stop("No valid models specified")
   }
 
-  depths <- list(...)$depths
-  if (is.null(depths)) depths <- seq_along(x)
+  depths <- .fit_depths(x, list(...)$depths, list(...)$ylim)
 
   # Fit each model
   fits <- list()

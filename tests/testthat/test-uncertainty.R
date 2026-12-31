@@ -384,3 +384,13 @@ test_that("bootstrap samples are centered on the fit", {
     }
   }
 })
+
+test_that("jackknife level errors agree with the Fisher ones", {
+  set.seed(1)
+  obs <- 10 + 30 * sm_shape_exponential(1:100, c(1, 0.04)) + rnorm(100)
+  errors <- lapply(c("fisher", "jackknife"), function(m) {
+    sm_optim(obs, c(1, 0.02), FUN = sm_shape_exponential, use_rust = TRUE,
+             uncertainty_method = m)$level_errors
+  })
+  expect_equal(errors[[2]], errors[[1]], tolerance = 0.3)
+})

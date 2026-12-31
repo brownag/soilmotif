@@ -44,7 +44,8 @@ sm_optim_ssq <- function(observed, predicted, ...) {
 #' @param depths numeric. Depth coordinates corresponding to observed values. The shape is evaluated at these depths.
 #'   If NULL (default), `sm_motif()` evaluates every 1 cm over `ylim`, and `sm_optim()` assumes 1 cm spacing: `seq_along(observed)`.
 #'   Must have the same length as observed if provided.
-#' @param ylim numeric. Length 2 vector representing depth limits for evaluation.
+#' @param ylim numeric. Length 2 vector representing depth limits for evaluation. `sm_optim()` fits every 1 cm
+#'   over `ylim` if `depths` is not given.
 #' @param OPTFUN Objective function. Defaults to `sm_optim_rmse()`.
 #' @param as_function Return function that takes depth vector as input?
 #' @param scale_method character. Scaling method for mapping shape output to observed range:
@@ -312,17 +313,7 @@ sm_optim_r_impl <- function(observed, params, ...,
                            scale_method = c("proportional", "anchored")) {
   scale_method <- match.arg(scale_method)
 
-  # Use provided depths or construct default (uniform 1cm spacing)
-  if (is.null(depths)) {
-    depth_vector <- seq_along(observed)
-  } else {
-    # Validate that depths and observed have the same length
-    if (length(depths) != length(observed)) {
-      stop("depths and observed must have the same length. ",
-           "Got lengths ", length(depths), " and ", length(observed), ".")
-    }
-    depth_vector <- depths
-  }
+  depth_vector <- .fit_depths(observed, depths, NULL)
 
   if (!all(is.finite(observed), is.finite(depth_vector))) {
     stop("observed values and depths must be finite")
@@ -361,9 +352,19 @@ sm_optim_r_impl <- function(observed, params, ...,
   } else {
     others <- .candidate_starts(family, params, depth_vector)
     others <- others[order(vapply(others, cost, numeric(1)))]
-    fits <- lapply(c(list(params), utils::head(others, 3)), function(p) {
-      stats::optim(p, cost, method = "Nelder-Mead", control = list(maxit = 2000))
+    fits <- lapply(utils::head(others, 3), function(p) {
+      # small first steps for a narrow transition; optim() starts with steps of 0.1 from 0
+      step <- if (family %in% c("sigmoid", "wetting_front", "gradational")) {
+        2.5 * (p[2] - p[1])
+      } else {
+        max(abs(p))
+      }
+      fit <- stats::optim(0 * p, function(d) cost(p + step * d), method = "Nelder-Mead",
+                          control = list(maxit = 2000))
+      fit$par <- p + step * fit$par
+      fit
     })
+    fits <- c(list(stats::optim(params, cost, method = "Nelder-Mead", control = list(maxit = 2000))), fits)
     fit <- fits[[which.min(vapply(fits, `[[`, numeric(1), "value"))]]
   }
   best <- evaluate(fit$par)
@@ -382,7 +383,7 @@ sm_optim_r_impl <- function(observed, params, ...,
     best <- from_all(fit$par)
   }
 
-  flat <- !fixed_levels && .is_flat_fit(observed, best$levels, family)
+  flat <- .is_flat_fit(observed, best$fitted, family)
   converged <- fit$convergence == 0 && !flat && all(is.finite(best$fitted))
   structure(list(
     fitted = best$fitted,
@@ -438,7 +439,8 @@ sm_optim <- function(observed, params, ..., FUN = sm_shape_sigmoid,
                      OPTFUN = sm_optim_rmse, use_rust = FALSE,
                      compare = FALSE, algorithm = "auto", depths = NULL,
                      uncertainty_method = "none",
-                     scale_method = c("proportional", "anchored")) {
+                     scale_method = c("proportional", "anchored"),
+                     ylim = NULL) {
   scale_method <- match.arg(scale_method)
   algorithm <- match.arg(algorithm, c("auto", "nelder_mead", "lbfgs", "l-bfgs",
                                       "particle_swarm", "pso", "simulated_annealing",
@@ -453,17 +455,7 @@ sm_optim <- function(observed, params, ..., FUN = sm_shape_sigmoid,
     warning("uncertainty_method needs use_rust = TRUE; no standard errors computed")
   }
 
-  # Use provided depths or construct default (uniform 1cm spacing)
-  if (is.null(depths)) {
-    depth_vector <- seq_along(observed)
-  } else {
-    # Validate that depths and observed have the same length
-    if (length(depths) != length(observed)) {
-      stop("depths and observed must have the same length. ",
-           "Got lengths ", length(depths), " and ", length(observed), ".")
-    }
-    depth_vector <- depths
-  }
+  depth_vector <- .fit_depths(observed, depths, ylim)
 
   # If comparison mode requested, run both R and Rust and return comparison
   if (compare) {
@@ -525,7 +517,7 @@ sm_optim <- function(observed, params, ..., FUN = sm_shape_sigmoid,
   if (!all(is.finite(fitted))) {
     stop("the fitted parameters give no finite curve")
   }
-  flat <- .is_flat_fit(observed, res$levels, family)
+  flat <- .is_flat_fit(observed, fitted, family)
   has_errors <- length(res$std_errors) > 0
 
   structure(list(

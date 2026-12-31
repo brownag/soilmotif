@@ -28,7 +28,8 @@ sm_optim(
   algorithm = "auto",
   depths = NULL,
   uncertainty_method = "none",
-  scale_method = c("proportional", "anchored")
+  scale_method = c("proportional", "anchored"),
+  ylim = NULL
 )
 }
 \arguments{
@@ -44,7 +45,8 @@ sm_optim(
 If NULL (default), \code{sm_motif()} evaluates every 1 cm over \code{ylim}, and \code{sm_optim()} assumes 1 cm spacing: \code{seq_along(observed)}.
 Must have the same length as observed if provided.}
 
-\item{ylim}{numeric. Length 2 vector representing depth limits for evaluation.}
+\item{ylim}{numeric. Length 2 vector representing depth limits for evaluation. \code{sm_optim()} fits every 1 cm
+over \code{ylim} if \code{depths} is not given.}
 
 \item{as_function}{Return function that takes depth vector as input?}
 

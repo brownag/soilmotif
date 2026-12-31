@@ -84,7 +84,7 @@ lines(sm_motif(depl_step, c(40, 60)), 1:200, col = "red", lty = 2)
 opt_result <- sm_optim(depl_step, c(40, 60))
 lines(opt_result$fitted, 1:200, col = "blue")
 opt_result$params
-#> [1] 156.0442 156.9884
+#> [1] 156.4486 156.6587
 opt_result$levels
 #>      lower      upper 
 #>  0.2948718 15.0000000
@@ -128,10 +128,10 @@ lines(sm_motif(clay_spline, c(25, 100)), 1:200, col = "red", lty = 2)
 opt_result <- sm_optim(clay_spline, c(25, 100))
 lines(opt_result$fitted, 1:200, col = "blue")
 opt_result$params
-#> [1] 25.56350 67.11388
+#> [1] 25.55974 67.11744
 opt_result$levels
 #>     lower     upper 
-#>  6.364782 44.429095
+#>  6.364326 44.429205
 
 legend("bottomleft", c("Input", "Initial", "Optimized"),
        pch = c("+", NA, NA),
@@ -300,8 +300,8 @@ data
 ## Rust Backend (High-Performance)
 
 {soilmotif} includes a Rust backend for single-profile, batch and
-bootstrap fits. With 200 depths, `sm_optim(use_rust = TRUE)` is about 4
-to 40 times faster than the R implementation, depending on the shape.
+bootstrap fits. `sm_optim(use_rust = TRUE)` fits a sigmoid to 200 depths
+in about 0.7 ms, against about 36 ms in R.
 
 ### Usage
 

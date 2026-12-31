@@ -19,8 +19,8 @@
 #' @param objective_type character objective function ("rmse", "sse", "mae", "r2")
 #'
 #' @return list (S3 class "batch_result") with elements:
-#'   - profile_ids: integer vector of profile indices (0-based)
-#'   - params: list of numeric vectors (NULL for failed profiles)
+#'   - profile_ids: integer vector of profile indices
+#'   - params: list of numeric vectors (`NaN` for failed profiles)
 #'   - levels: list of the fitted lower and upper level of each profile
 #'   - rmse_values: numeric vector of objective values, for `"rmse"` and `"mae"` in the units of the data
 #'   - converged: logical vector of convergence flags. FALSE also if the fitted curve is flat because the
@@ -311,6 +311,7 @@ sm_batch_get <- function(x, what = "params") {
 #' @param ascending logical direction flag
 #' @param use_rust logical use Rust backend (default TRUE if available)
 #' @param objective_type character objective function
+#' @param x numeric vector of depths, by default the `depth` column
 #' @param ... additional arguments to sm_batch_optimize_profiles
 #'
 #' @return batch_result object
@@ -322,12 +323,18 @@ sm_fit_batch_profiles <- function(profile_data,
                                ascending = TRUE,
                                use_rust = TRUE,
                                objective_type = "rmse",
+                               x = NULL,
                                ...) {
   # Extract profiles from list of data.frames if needed
   if (is.data.frame(profile_data[[1]])) {
     profiles <- lapply(profile_data, function(df) {
       df$property
     })
+    depths <- profile_data[[1]]$depth
+    if (!all(vapply(profile_data, function(df) identical(df$depth, depths), logical(1)))) {
+      stop("all profiles must have the same depths")
+    }
+    if (is.null(x)) x <- depths
   } else {
     profiles <- profile_data
   }
@@ -341,6 +348,7 @@ sm_fit_batch_profiles <- function(profile_data,
     shape_type = shape_type,
     ascending = ascending,
     objective_type = objective_type,
+    x = x,
     ...
   )
 }

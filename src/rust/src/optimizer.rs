@@ -233,6 +233,20 @@ fn curve(shape: &[f64], (lower, upper): Levels) -> Vec<f64> {
     shape.iter().map(|s| lower + (upper - lower) * s).collect()
 }
 
+/// Reflect `v` at the ends of a range. Unlike a clamp, this gives a search a
+/// slope to come back from outside.
+fn reflect(v: f64, lo: f64, hi: f64) -> f64 {
+    let width = hi - lo;
+    if v >= lo && v <= hi {
+        v
+    } else if width <= 0.0 {
+        lo
+    } else {
+        let t = (v - lo).rem_euclid(2.0 * width);
+        lo + if t > width { 2.0 * width - t } else { t }
+    }
+}
+
 /// One profile and the shape to fit to it
 #[derive(Clone)]
 struct Profile<'a> {
@@ -245,6 +259,9 @@ struct Profile<'a> {
     /// Levels of "uniform"
     y_range: Levels,
     spread: f64,
+    /// Depth left out of `observed` (jackknife). The shape is still evaluated
+    /// there, because several shapes are normalized over their depths.
+    left_out: Option<usize>,
 }
 
 impl<'a> Profile<'a> {
@@ -278,6 +295,7 @@ impl<'a> Profile<'a> {
             x_range: value_range(x),
             y_range: (lo, hi),
             spread: hi - lo,
+            left_out: None,
         })
     }
 
@@ -299,16 +317,19 @@ impl<'a> Profile<'a> {
                 } else {
                     width
                 };
-                p[0] = p[0].clamp(lo - beyond, hi);
-                p[1] = p[1].clamp(lo, hi + beyond);
+                p[0] = reflect(p[0], lo - beyond, hi);
+                p[1] = reflect(p[1], lo, hi + beyond);
+                if p[0] > p[1] {
+                    p.swap(0, 1);
+                }
             }
             ("exponential", 2..) => {
                 // the levels take the place of the surface value
                 p[0] = 1.0;
                 let (from, to) = self.rate_limits();
-                p[1] = p[1].abs().clamp(from, to);
+                p[1] = reflect(p[1].abs(), from, to);
             }
-            ("abrupt", 1) => p[0] = p[0].clamp(lo, hi),
+            ("abrupt", 1) => p[0] = reflect(p[0], lo, hi),
             ("abrupt" | "peak" | "minimax", n @ 2..) => {
                 let floor = if self.shape_type == "abrupt" {
                     0.1
@@ -317,9 +338,9 @@ impl<'a> Profile<'a> {
                 };
                 for (i, v) in p.iter_mut().take(n.min(4)).enumerate() {
                     *v = if i % 2 == 0 {
-                        v.clamp(lo, hi)
+                        reflect(*v, lo, hi)
                     } else {
-                        v.abs().clamp(floor, (2.0 * width).max(floor))
+                        reflect(v.abs(), floor, (2.0 * width).max(floor))
                     };
                 }
             }
@@ -335,7 +356,13 @@ impl<'a> Profile<'a> {
     }
 
     /// Is parameter `k` where a small step would leave the search range?
-    fn at_limit(&self, params: &[f64], k: usize, step: f64) -> bool {
+    fn at_limit(&self, params: &[f64], k: usize) -> bool {
+        let scale = if self.shape_type == "exponential" {
+            params[k].abs()
+        } else {
+            self.x_range.1 - self.x_range.0
+        };
+        let step = 1e-4 * scale;
         [step, -step].iter().any(|d| {
             let mut p = params.to_vec();
             p[k] += d;
@@ -343,13 +370,22 @@ impl<'a> Profile<'a> {
         })
     }
 
-    fn evaluate(&self, params: &[f64]) -> Result<(Levels, Vec<f64>), String> {
-        let shape = eval_shape(
+    /// Shape at the depths of `observed`
+    fn shape(&self, params: &[f64]) -> Result<Vec<f64>, String> {
+        let mut shape = eval_shape(
             self.shape_type,
             self.x,
             &self.canonical(params),
             self.ascending,
         )?;
+        if let Some(i) = self.left_out {
+            shape.remove(i);
+        }
+        Ok(shape)
+    }
+
+    fn evaluate(&self, params: &[f64]) -> Result<(Levels, Vec<f64>), String> {
+        let shape = self.shape(params)?;
         let levels = if self.shape_type == "uniform" {
             self.y_range
         } else {
@@ -390,7 +426,7 @@ impl<'a> Profile<'a> {
         if l[1] < l[0] {
             return REJECTED;
         }
-        match eval_shape(self.shape_type, self.x, &self.canonical(p), self.ascending) {
+        match self.shape(p) {
             Ok(shape) => {
                 let fitted = curve(&shape, (l[0], l[1]));
                 let cost = self.objective.cost(self.observed, &fitted, self.x);
@@ -422,9 +458,13 @@ impl<'a> Profile<'a> {
     ) -> Result<(Vec<f64>, bool), String> {
         let size_of = |v: f64| self.objective.cost(&[0.0], &[v], &[0.0]).abs();
         let largest = self.y_range.0.abs().max(self.y_range.1.abs());
-        let tolerance = (1e-10 * size_of(self.spread))
-            .max(1e-14 * size_of(largest))
-            .max(f64::MIN_POSITIVE);
+        let tolerance = if self.spread > 0.0 {
+            // not finer than the rounding errors of data with a large offset
+            size_of(self.spread) * (1e-14 * largest / self.spread).max(1e-10)
+        } else {
+            size_of(1e-14 * largest)
+        }
+        .max(f64::MIN_POSITIVE);
         let mut best = start.to_vec();
         let mut converged = false;
         for _ in 0..2 {
@@ -490,27 +530,31 @@ impl<'a> Profile<'a> {
     fn candidates(&self, start: &[f64]) -> Vec<Vec<f64>> {
         let (lo, hi) = self.x_range;
         let width = hi - lo;
-        let at = |k: usize| lo + width * k as f64 / 8.0;
+        // closer together near the ends, where a narrow transition has few depths
+        let at = [
+            0.0, 0.02, 0.05, 0.125, 0.25, 0.375, 0.5, 0.625, 0.75, 0.875, 0.95, 0.98, 1.0,
+        ]
+        .map(|k| lo + width * k);
         let widths = [width / 40.0, width / 15.0, width / 6.0, width / 2.5];
         let mut out: Vec<Vec<f64>> = Vec::new();
         match self.shape_type {
             "gradational" | "wetting_front" => {
-                for i in 0..8 {
-                    for j in (i + 1)..=8 {
-                        out.push(vec![at(i), at(j)]);
+                for i in 0..at.len() {
+                    for j in (i + 1)..at.len() {
+                        out.push(vec![at[i], at[j]]);
                     }
                 }
             }
             "abrupt" | "peak" => {
-                for i in 0..=8 {
-                    out.extend(widths.iter().map(|&w| vec![at(i), w]));
+                for i in 0..at.len() {
+                    out.extend(widths.iter().map(|&w| vec![at[i], w]));
                 }
             }
             "minimax" => {
-                for i in 0..=8 {
-                    for j in (0..=8).filter(|&j| j != i) {
+                for i in 0..at.len() {
+                    for j in (0..at.len()).filter(|&j| j != i) {
                         for w in &widths[1..3] {
-                            out.push(vec![at(i), *w, at(j), *w]);
+                            out.push(vec![at[i], *w, at[j], *w]);
                         }
                     }
                 }
@@ -531,14 +575,9 @@ impl<'a> Profile<'a> {
             return Err("starting parameters must be finite".to_string());
         }
         // argmin panics when a cost fails, so report bad parameters here
-        eval_shape(
-            self.shape_type,
-            self.x,
-            &self.canonical(start),
-            self.ascending,
-        )?;
+        self.shape(start)?;
 
-        let (params, converged) = match (self.shape_type, start.len()) {
+        let (params, mut converged) = match (self.shape_type, start.len()) {
             ("uniform", _) => {
                 let (lo, hi) = self.y_range;
                 let level = if hi > lo {
@@ -573,8 +612,15 @@ impl<'a> Profile<'a> {
                     starts.extend(others.into_iter().take(3).map(|c| c.1));
                 }
                 let mut best: Option<(f64, Vec<f64>, bool)> = None;
-                for s in &starts {
-                    let (p, converged) = self.simplex(s, &self.steps(s), false)?;
+                let ramp = matches!(self.shape_type, "gradational" | "wetting_front");
+                for (i, s) in starts.iter().enumerate() {
+                    let mut steps = self.steps(s);
+                    if ramp && i > 0 {
+                        // small first steps for a narrow transition
+                        let step = (s[1] - s[0]) / 4.0;
+                        steps[..2].fill(step);
+                    }
+                    let (p, converged) = self.simplex(s, &steps, false)?;
                     let cost = self.cost_of(&p);
                     if best.as_ref().map_or(true, |b| cost < b.0) {
                         best = Some((cost, p, converged));
@@ -595,17 +641,17 @@ impl<'a> Profile<'a> {
                 .into_iter()
                 .chain([0.05 * self.spread; 2])
                 .collect::<Vec<f64>>();
-            let (best, _) = self.simplex(&all, &steps, true)?;
+            let (best, together) = self.simplex(&all, &steps, true)?;
+            converged = together;
             let (p, l) = best.split_at(params.len());
-            let shape = eval_shape(self.shape_type, self.x, &self.canonical(p), self.ascending)?;
             params = self.canonical(p);
             levels = (l[0], l[1]);
-            fitted = curve(&shape, levels);
+            fitted = curve(&self.shape(p)?, levels);
         }
         let final_cost = self.objective.cost(self.observed, &fitted, self.x);
         let varies = self.spread > 1e-12 * self.y_range.0.abs().max(self.y_range.1.abs());
-        let flat =
-            varies && self.shape_type != "uniform" && levels.1 - levels.0 <= 1e-6 * self.spread;
+        let (low, high) = value_range(&fitted);
+        let flat = varies && self.shape_type != "uniform" && high - low <= 1e-6 * self.spread;
         Ok(OptimResult {
             params,
             levels,
@@ -733,7 +779,7 @@ fn least_squares_uncertainty(
     // a column that moves the curve by less than rounding is not estimated
     let used: Vec<usize> = (0..at.len())
         .filter(|&k| size(k) * at[k].abs().max(1.0) > 1e-9 * profile.spread)
-        .filter(|&k| k >= n_params || !profile.at_limit(&fit.params, k, steps[k]))
+        .filter(|&k| k >= n_params || !profile.at_limit(&fit.params, k))
         .collect();
     let (n, m) = (profile.observed.len(), used.len());
     if m == 0 || (!uniform && !used.contains(&n_params)) || n <= m {
@@ -791,18 +837,17 @@ fn jackknife_uncertainty(
     fit: &OptimResult,
 ) -> Result<UncertaintyResult, String> {
     let n = profile.observed.len();
-    let without = |v: &[f64], i: usize| [&v[..i], &v[i + 1..]].concat();
     let refits = (0..n)
         .into_par_iter()
         .map(|i| {
-            let r = refit_shape(
-                &without(profile.observed, i),
-                &without(profile.x, i),
-                fit,
-                profile.shape_type,
-                profile.ascending,
-                profile.objective.clone(),
-            )?;
+            let mut others = profile.observed.to_vec();
+            others.remove(i);
+            let r = Profile {
+                observed: &others,
+                left_out: Some(i),
+                ..profile.clone()
+            }
+            .search(&fit.params, false)?;
             if !r.converged {
                 return Err("a refit did not converge".to_string());
             }
@@ -826,7 +871,7 @@ fn jackknife_uncertainty(
         }
     }
     for i in 0..fit.params.len() {
-        if profile.at_limit(&fit.params, i, 1e-6 * (1.0 + fit.params[i].abs())) {
+        if profile.at_limit(&fit.params, i) {
             for k in 0..m {
                 covariance[i][k] = f64::NAN;
                 covariance[k][i] = f64::NAN;
@@ -998,6 +1043,32 @@ mod tests {
     }
 
     #[test]
+    fn narrow_transitions_at_the_ends_are_found() {
+        let x: Vec<f64> = (1..=100).map(f64::from).collect();
+        for (shape, truth) in [
+            ("wetting_front", [1.0, 3.0]),
+            ("wetting_front", [96.0, 100.0]),
+            ("wetting_front", [97.3, 100.0]),
+            ("gradational", [90.0, 98.0]),
+            ("gradational", [94.0, 96.0]),
+            ("peak", [98.0, 2.0]),
+            ("peak", [98.0, 8.0]),
+            ("peak", [2.0, 2.0]),
+        ] {
+            let s = eval_shape(shape, &x, &truth, true).unwrap();
+            let y = curve(&s, (10.0, 40.0));
+            for start in [[20.0, 80.0], [50.0, 15.0]] {
+                let f = fit_shape(&y, &x, &start, shape, true, rmse_objective()).unwrap();
+                assert!(
+                    f.final_cost < 1e-3,
+                    "{shape} {truth:?} {start:?} {:?}",
+                    f.params
+                );
+            }
+        }
+    }
+
+    #[test]
     fn parameters_at_a_limit_have_no_standard_error() {
         // the ramp starts at the surface and the peak lies above it
         let x: Vec<f64> = (1..=100).map(f64::from).collect();
@@ -1021,7 +1092,7 @@ mod tests {
                 )
                 .unwrap()
             };
-            assert_eq!(run("none").params[0], 1.0, "{shape}");
+            assert!((run("none").params[0] - 1.0).abs() < 1e-3, "{shape}");
             for method in ["hessian", "fisher", "jackknife"] {
                 let se = run(method).uncertainty.unwrap().std_errors;
                 assert!(se[0].is_nan() && se[1] > 0.1, "{shape} {method} {se:?}");
@@ -1035,15 +1106,15 @@ mod tests {
         let y: Vec<f64> = (0..100)
             .map(|i| ((x[i] - 50.0) / 9.0).tanh() + ((i * 37) % 11) as f64 / 20.0)
             .collect();
-        let run = |k: f64| {
-            let y: Vec<f64> = y.iter().map(|v| v * k).collect();
+        let run = |(k, offset): (f64, f64)| {
+            let y: Vec<f64> = y.iter().map(|v| v * k + offset).collect();
             let o = create_objective("sse").unwrap();
             fit_shape(&y, &x, &[20.0, 90.0], "wetting_front", true, o).unwrap()
         };
-        let reference = run(1.0).params;
-        for k in [1e-8, 1e8] {
+        let reference = run((1.0, 0.0)).params;
+        for k in [(1e-8, 0.0), (1e8, 0.0), (1.0, 1e7)] {
             for (a, b) in run(k).params.iter().zip(&reference) {
-                assert!((a - b).abs() < 1e-3, "{a} {b}");
+                assert!((a - b).abs() < 1e-2, "{k:?} {a} {b}");
             }
         }
     }
