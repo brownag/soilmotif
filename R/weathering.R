@@ -105,7 +105,9 @@
     Na = 1.3480,    # Na -> Na2O (61.98 / 45.98)
     Mg = 1.6579,    # Mg -> MgO (40.30 / 24.31)
     Ti = 1.6681,    # Ti -> TiO2 (79.87 / 47.87)
-    Zr = 1.3514     # Zr -> ZrO2 (123.22 / 91.22)
+    Zr = 1.3514,    # Zr -> ZrO2 (123.22 / 91.22)
+    Mn = 1.2912,    # Mn -> MnO (70.94 / 54.94)
+    P = 2.2914      # P -> P2O5 (141.94 / 61.95)
   )
 
   if (!(element %in% names(conversion_factors))) {
@@ -125,9 +127,9 @@
 #' @return Character. Either "ppm" or "oxide"
 #' @noRd
 .detect_units <- function(data, element_cols) {
-  # A percentage cannot exceed 100. Zr and Ti are often in ppm next to major
-  # oxides in wt%, so decide from the other elements when there are any.
-  major <- element_cols[!grepl("^(Zr|Ti)", element_cols)]
+  # A percentage cannot exceed 100. Minor elements are often in ppm next to
+  # major oxides in wt%, so decide from the major elements when there are any.
+  major <- grep("^(Al|Fe|Si|K|Ca|Na|Mg)", element_cols, value = TRUE)
   if (length(major) > 0) element_cols <- major
 
   values <- as.numeric(unlist(data[element_cols]))
@@ -312,6 +314,8 @@ sm_weathering <- function(data,
                           parent_Fe_ppm = 50000) {
 
   # Validate input
+  has_TiO2 <- "TiO2" %in% names(data)
+  has_ZrO2 <- "ZrO2" %in% names(data)
   validated <- .validate_weathering_data(data, element_cols)
   data <- validated$data
   element_cols <- validated$element_cols
@@ -329,15 +333,18 @@ sm_weathering <- function(data,
 
   # ZrTi and FAR are defined on ppm, so keep the values as measured
   raw <- data
-  if (units == "oxide" && "Fe" %in% element_cols) {
-    raw$Fe <- data$Fe / .ppm_to_oxide("Fe", 1)
+  if (units == "oxide") {
+    from_oxide <- c("Fe", if (has_TiO2) "Ti", if (has_ZrO2) "Zr")
+    for (elem in intersect(from_oxide, element_cols)) {
+      raw[[elem]] <- data[[elem]] / .ppm_to_oxide(elem, 1)
+    }
   }
 
   # Convert to oxides if needed
   if (convert_to_oxides && units == "ppm") {
     message("Converting from ppm to oxide wt%...")
 
-    for (elem in element_cols) {
+    for (elem in intersect(element_cols, c("Al", "Fe", "Si", "K", "Ca", "Na", "Mg"))) {
       data[[elem]] <- .ppm_to_oxide(elem, data[[elem]])
     }
   }
@@ -662,7 +669,7 @@ sm_weathering_depletion <- function(data,
 #' Aggregates weathering indices within horizons classified by
 #' `sm_horizon_classify_fuzzy()`.
 #'
-#' @param indices_df data.frame from `weathering_indices()`
+#' @param indices_df data.frame from `sm_weathering()`
 #' @param fuzzy_classification result from `sm_horizon_classify_fuzzy()`
 #'
 #' @return data.frame with horizon-level summaries
@@ -670,7 +677,7 @@ sm_weathering_depletion <- function(data,
 #' @examples
 #' \dontrun{
 #' # Compute weathering indices and classify horizons
-#' indices <- weathering_indices(soil_data)
+#' indices <- sm_weathering(soil_data)
 #' horizons <- sm_horizon_classify_fuzzy(soil_data, n_horizons = 3)
 #' by_horizon <- sm_weathering_by_horizon(indices, horizons)
 #' }
@@ -711,7 +718,7 @@ sm_weathering_by_horizon <- function(indices_df, fuzzy_classification) {
 #'
 #' Characterizes how weathering indices change with depth.
 #'
-#' @param indices_df data.frame from `weathering_indices()`
+#' @param indices_df data.frame from `sm_weathering()`
 #'
 #' @return Character string describing trend:
 #'   "increasing" (more weathered at surface),
@@ -721,7 +728,7 @@ sm_weathering_by_horizon <- function(indices_df, fuzzy_classification) {
 #' @examples
 #' \dontrun{
 #' # Analyze how weathering changes with depth
-#' indices <- weathering_indices(soil_data)
+#' indices <- sm_weathering(soil_data)
 #' trend <- sm_weathering_progression(indices)
 #' cat("Weathering trend:", trend, "\n")
 #' }

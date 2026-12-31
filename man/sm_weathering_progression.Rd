@@ -7,7 +7,7 @@
 sm_weathering_progression(indices_df)
 }
 \arguments{
-\item{indices_df}{data.frame from \code{weathering_indices()}}
+\item{indices_df}{data.frame from \code{sm_weathering()}}
 }
 \value{
 Character string describing trend:
@@ -21,7 +21,7 @@ Characterizes how weathering indices change with depth.
 \examples{
 \dontrun{
 # Analyze how weathering changes with depth
-indices <- weathering_indices(soil_data)
+indices <- sm_weathering(soil_data)
 trend <- sm_weathering_progression(indices)
 cat("Weathering trend:", trend, "\n")
 }

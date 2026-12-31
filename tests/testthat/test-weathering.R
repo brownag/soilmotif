@@ -492,3 +492,17 @@ test_that("low oxide percentages are not taken for ppm", {
   expect_message(r <- sm_weathering(low, indices = "CIA"), "oxide")
   expect_equal(r$CIA, 80)
 })
+
+test_that("Mn and P columns do not affect units or stop the calculation", {
+  ppm <- create_test_data_ppm()
+  want <- suppressMessages(sm_weathering(ppm))
+  ppm$Mn <- 700
+  ppm$P <- 500
+  expect_equal(suppressMessages(sm_weathering(ppm)), want)
+  ox <- create_test_data_oxides()
+  want <- suppressMessages(sm_weathering(ox))
+  ox$P_ppm <- 500
+  expect_message(got <- sm_weathering(ox), "oxide")
+  expect_equal(got, want)
+  expect_equal(want$ZrTi[1], 300 / (0.8 / 1.6681 * 1e4), tolerance = 1e-6)
+})
