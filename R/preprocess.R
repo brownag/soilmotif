@@ -23,7 +23,8 @@
 #' @param method character. Interpolation method: "step", "spline", or "linear"
 #' @param depth_range numeric. c(min, max) depth range in cm
 #' @param resolution numeric. Depth interval for output vectors
-#' @param ... For `method = "spline"`: arguments of [sm_mpspline()] such as `lambda`, `vlow` and `vhigh`
+#' @param ... For `method = "spline"`: `lambda`, `vlow` and `vhigh` of [sm_mpspline()]. By default the spline is limited only
+#'   to stay at or above 0 when no value is negative
 #'
 #' @return Named list of lists: outer names = properties, inner names = profile IDs, values = numeric vectors
 #' @export
@@ -129,6 +130,9 @@ sm_prepare <- function(data,
 # Each horizon covers (top, bottom], and the first one also its top. The deepest
 # horizon extends down. Depths without a value (gaps, missing horizons) are NA.
 .fill_step <- function(top, bottom, value, depths, id, ...) {
+  # an open horizon ends at the next one, or never
+  open <- is.na(bottom)
+  bottom[open] <- c(top[-1], Inf)[open]
   out <- rep(NA_real_, length(depths))
   for (i in seq_along(top)) {
     out[depths > top[i] & depths <= bottom[i]] <- value[i]
@@ -147,11 +151,15 @@ sm_prepare <- function(data,
   stats::approx(mid, value[ok], xout = depths, rule = 2)$y
 }
 
-.fill_spline <- function(top, bottom, value, depths, id, ...) {
+# The core takes finite single precision limits, so 1e38 stands for no limit
+.fill_spline <- function(top, bottom, value, depths, id, ...,
+                         vlow = if (any(value < 0, na.rm = TRUE)) -1e38 else 0,
+                         vhigh = 1e38) {
   ok <- !is.na(value)
   tryCatch({
     h <- data.frame(id = "1", top = top[ok], bottom = bottom[ok], value = value[ok])
-    s <- sm_mpspline(h, "value", d = c(0, ceiling(max(h$bottom))), ...)$est_1cm
+    s <- sm_mpspline(h, "value", d = c(0, ceiling(max(h$bottom))),
+                     vlow = vlow, vhigh = vhigh, ...)$est_1cm
     stats::approx(s$UD, s$SPLINED_VALUE, xout = depths, rule = 2)$y
   }, error = function(e) {
     warning("Spline fitting failed for profile ", id, ": ", conditionMessage(e),

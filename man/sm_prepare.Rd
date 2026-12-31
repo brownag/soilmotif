@@ -24,7 +24,8 @@ sm_prepare(
 
 \item{resolution}{numeric. Depth interval for output vectors}
 
-\item{...}{For \code{method = "spline"}: arguments of \code{\link[=sm_mpspline]{sm_mpspline()}} such as \code{lambda}, \code{vlow} and \code{vhigh}}
+\item{...}{For \code{method = "spline"}: \code{lambda}, \code{vlow} and \code{vhigh} of \code{\link[=sm_mpspline]{sm_mpspline()}}. By default the spline is limited only
+to stay at or above 0 when no value is negative}
 }
 \value{
 Named list of lists: outer names = properties, inner names = profile IDs, values = numeric vectors

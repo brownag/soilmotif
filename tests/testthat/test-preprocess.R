@@ -219,3 +219,15 @@ test_that("a single horizon is constant for every method", {
     expect_equal(r$clay$a, rep(10, 200), tolerance = 1e-6)
   }
 })
+
+test_that("spline values are not cut at 1000, and an open last horizon is extended", {
+  d <- data.frame(id = 1, top = c(0, 20, 50), bottom = c(20, 50, 100), v = c(2e4, 3e4, 4e4))
+  r <- sm_prepare(d, "v", method = "spline", depth_range = c(0, 99))$v[["1"]]
+  expect_equal(mean(r[51:100]), 4e4, tolerance = 0.02)
+  d$v <- c(-1, -0.5, -0.8)
+  r <- sm_prepare(d, "v", method = "spline", depth_range = c(0, 99))$v[["1"]]
+  expect_equal(mean(r[1:20]), -1, tolerance = 0.1)
+  d$v <- 1:3
+  d$bottom[3] <- NA
+  expect_equal(sm_prepare(d, "v")$v[["1"]], rep(c(1, 2, 3), c(20, 30, 150)))
+})
