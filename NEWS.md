@@ -1,5 +1,9 @@
 # soilmotif 0.1.0 (Current Development)
 
+## Rust core from crates.io
+
+* Building from source now needs Rust 1.85 (1.89 with `SAVVY_FEATURES=arrow`). The Rust core comes from crates.io, so the package no longer carries copies of it. This replaces the rustc 1.81 note below. For developers: the old copy step is gone, and the binding crate lives in `src/rust/`.
+
 ## Physical depth functions
 * Added `sm_depth_value()`, `sm_depth_mean()` and `sm_depth_integral()` for the `"constant"`, `"linear"`, `"decay"` and `"bell"` families, evaluated by the Rust backend. Parameters are named (`surface`, `slope`, `baseline`, `amplitude`, `length`, `center`, `width`, `value`). Rows with missing inputs return `NA` silently; invalid rows return `NA` with one warning per call.
 
