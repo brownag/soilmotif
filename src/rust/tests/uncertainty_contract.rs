@@ -1,7 +1,7 @@
 use serde_json::Value;
 use soilmotif_core::shape::{eval_shape as core_eval_shape, shape_eval_scratch_len, ShapeKind};
 use soilmotif_r::shape_functions::eval_shape as r_eval_shape;
-use soilmotif_r::uncertainty::parametric_bootstrap;
+use soilmotif_r::uncertainty::{bootstrap, BootstrapEngineResult, Resampling};
 
 fn golden() -> Value {
     let path = concat!(
@@ -39,13 +39,48 @@ fn shape_kind_from_str(family: &str) -> ShapeKind {
     }
 }
 
-fn scale_proportional(norm: &[f64], obs_min: f64, obs_max: f64) -> Vec<f64> {
-    let obs_range = obs_max - obs_min;
-    if obs_range < 1e-10 {
-        vec![obs_min; norm.len()]
-    } else {
-        norm.iter().map(|&f| obs_min + f * obs_range).collect()
-    }
+fn scale(norm: &[f64], lower: f64, upper: f64) -> Vec<f64> {
+    norm.iter().map(|&f| lower + f * (upper - lower)).collect()
+}
+
+/// The parametric bootstrap that the fixture describes
+fn replay(g: &Value, n_bootstrap: usize, parallel: bool) -> BootstrapEngineResult {
+    assert_eq!(g["method"].as_str(), Some("parametric"));
+    bootstrap(
+        &f64_vec(&g["inputs"]["observed"]),
+        &f64_vec(&g["depths"]),
+        &f64_vec(&g["inputs"]["initial_params"]),
+        g["shape_family"].as_str().unwrap(),
+        g["ascending"].as_bool().unwrap(),
+        g["inputs"]["objective"].as_str().unwrap(),
+        Resampling::Parametric,
+        n_bootstrap,
+        g["seed"].as_u64(),
+        parallel,
+    )
+    .unwrap()
+}
+
+/// `cargo test --test uncertainty_contract -- --ignored` rewrites the draws
+#[test]
+#[ignore]
+fn regenerate_fixture() {
+    let mut g = golden();
+    let n = g["inputs"]["n_bootstrap"].as_u64().unwrap() as usize;
+    let samples = replay(&g, n, false).samples;
+    let params: Vec<f64> = samples.iter().flat_map(|s| s.params.clone()).collect();
+    let levels: Vec<f64> = samples
+        .iter()
+        .flat_map(|s| [s.levels.0, s.levels.1])
+        .collect();
+    g["param_values"] = params.into();
+    g["level_values"] = levels.into();
+    let path = concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/tests/golden/uncertainty_draws.json"
+    );
+    let text = serde_json::to_string_pretty(&g).unwrap();
+    std::fs::write(path, text + "\n").unwrap();
 }
 
 fn linear_quantile(sorted: &[f64], q: f64) -> f64 {
@@ -77,8 +112,8 @@ fn golden_uncertainty_draws_schema_is_complete() {
 
     let atol = g["atol"].as_f64().unwrap();
     let rtol = g["rtol"].as_f64().unwrap();
-    assert!(atol > 0.0 && atol <= 1e-12);
-    assert!(rtol > 0.0 && rtol <= 1e-12);
+    assert!(atol > 0.0 && atol <= 1e-6);
+    assert!(rtol > 0.0 && rtol <= 1e-6);
 
     let draw_index = g["draw_index"].as_array().unwrap();
     let valid_mask = g["valid_mask"].as_array().unwrap();
@@ -100,6 +135,7 @@ fn golden_uncertainty_draws_schema_is_complete() {
     );
     assert_eq!(valid_mask.len(), n_draws);
     assert_eq!(param_values.len(), n_draws * n_params);
+    assert_eq!(f64_vec(&g["level_values"]).len(), n_draws * 2);
     assert_eq!(depths.len(), observed.len());
     assert!(depths
         .windows(2)
@@ -129,60 +165,26 @@ fn golden_uncertainty_draws_schema_is_complete() {
 #[test]
 fn golden_uncertainty_draws_replay_matches_fixture() {
     let g = golden();
-    let depths = f64_vec(&g["depths"]);
-    let observed = f64_vec(&g["inputs"]["observed"]);
-    let initial_params = f64_vec(&g["inputs"]["initial_params"]);
-    let shape_family = g["shape_family"].as_str().unwrap();
-    let ascending = g["ascending"].as_bool().unwrap();
-    let method = g["method"].as_str().unwrap();
-    assert_eq!(method, "parametric");
-
-    let objective = g["inputs"]["objective"].as_str().unwrap();
-    let optimizer = g["inputs"]["optimizer"].as_str().unwrap();
-    let fallback_strategy = g["inputs"]["fallback_strategy"].as_str().unwrap();
-    let max_retries = g["inputs"]["max_retries"].as_u64().unwrap() as usize;
-    let n_bootstrap = g["inputs"]["n_bootstrap"].as_u64().unwrap() as usize;
-    let seed = g["seed"].as_u64();
-
-    let expected_values = f64_vec(&g["param_values"]);
-    let valid_mask: Vec<bool> = g["valid_mask"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .map(|v| v.as_bool().unwrap())
-        .collect();
-    let n_params = g["param_names"].as_array().unwrap().len();
-    let atol = g["atol"].as_f64().unwrap();
+    let n = g["inputs"]["n_bootstrap"].as_u64().unwrap() as usize;
+    let params = f64_vec(&g["param_values"]);
+    let levels = f64_vec(&g["level_values"]);
+    let (atol, rtol) = (g["atol"].as_f64().unwrap(), g["rtol"].as_f64().unwrap());
 
     for parallel in [false, true] {
-        let res = parametric_bootstrap(
-            &observed,
-            &depths,
-            &initial_params,
-            shape_family,
-            ascending,
-            objective,
-            optimizer,
-            n_bootstrap,
-            seed,
-            fallback_strategy,
-            max_retries,
-            parallel,
-        )
-        .unwrap();
-
-        assert_eq!(res.parameter_samples.len(), n_bootstrap);
-        assert!(res.failed_indices.is_empty());
-        assert!((res.success_rate - 1.0).abs() <= atol);
-
-        for (i, draw) in res.parameter_samples.iter().enumerate() {
-            assert!(valid_mask[i]);
-            assert_eq!(draw.len(), n_params);
-            for (j, &val) in draw.iter().enumerate() {
-                let expected = expected_values[i * n_params + j];
+        let res = replay(&g, n, parallel);
+        assert_eq!(res.samples.len(), n);
+        for (i, draw) in res.samples.iter().enumerate() {
+            let actual = [draw.params[0], draw.params[1], draw.levels.0, draw.levels.1];
+            let expected = [
+                params[2 * i],
+                params[2 * i + 1],
+                levels[2 * i],
+                levels[2 * i + 1],
+            ];
+            for (a, e) in actual.iter().zip(expected) {
                 assert!(
-                    approx_eq(val, expected, 1e-6, 1e-6),
-                    "parallel={parallel} draw={i} param={j}: got {val}, expected {expected}"
+                    approx_eq(*a, e, atol, rtol),
+                    "parallel={parallel} draw={i}: got {a}, expected {e}"
                 );
             }
         }
@@ -196,8 +198,7 @@ fn golden_uncertainty_draws_consumable_by_core_quantiles() {
     let shape_family = g["shape_family"].as_str().unwrap();
     let kind = shape_kind_from_str(shape_family);
     let ascending = g["ascending"].as_bool().unwrap();
-    let obs_min = g["obs_min"].as_f64().unwrap();
-    let obs_max = g["obs_max"].as_f64().unwrap();
+    let levels = f64_vec(&g["level_values"]);
     let atol = g["atol"].as_f64().unwrap();
     let rtol = g["rtol"].as_f64().unwrap();
 
@@ -229,10 +230,10 @@ fn golden_uncertainty_draws_consumable_by_core_quantiles() {
             &mut scratch,
         )
         .unwrap();
-        let core_scaled = scale_proportional(&core_norm, obs_min, obs_max);
+        let core_scaled = scale(&core_norm, levels[2 * i], levels[2 * i + 1]);
 
         let r_norm = r_eval_shape(shape_family, &depths, params, ascending).unwrap();
-        let r_scaled = scale_proportional(&r_norm, obs_min, obs_max);
+        let r_scaled = scale(&r_norm, levels[2 * i], levels[2 * i + 1]);
 
         for d in 0..n_depths {
             assert!(
@@ -255,7 +256,7 @@ fn golden_uncertainty_draws_consumable_by_core_quantiles() {
         let q50 = linear_quantile(col, 0.50);
         let q90 = linear_quantile(col, 0.90);
         assert!(q10.is_finite() && q50.is_finite() && q90.is_finite());
-        assert!(obs_min - atol <= q10 && q10 <= q50 && q50 <= q90 && q90 <= obs_max + atol);
+        assert!(q10 <= q50 && q50 <= q90);
         p10.push(q10);
         p50.push(q50);
         p90.push(q90);
@@ -264,8 +265,16 @@ fn golden_uncertainty_draws_consumable_by_core_quantiles() {
     assert!(p50[0] > p50[n_depths - 1]);
     assert!(p90[5] - p10[5] > 0.0);
 }
-/// Reference: R 4.6 `nls()` on the same data and model,
-/// `summary(fit)$coefficients` = 30.00741 (1.048788), 69.71425 (1.047090).
+
+/// R 4.6 `nls()` with free levels on the fixture data, estimate and standard
+/// error of start, end, lower and upper: `coef(summary(fit))`
+const NLS: [(f64, f64); 4] = [
+    (31.32625969, 0.8338087),
+    (68.64972201, 0.8207143),
+    (1.00299202, 0.0299548),
+    (5.00219964, 0.0296668),
+];
+
 #[test]
 fn standard_errors_match_r_nls() {
     use soilmotif_r::optimizer::{create_objective, optimize_with_uncertainty};
@@ -273,62 +282,47 @@ fn standard_errors_match_r_nls() {
     let g = golden();
     let depths = f64_vec(&g["depths"]);
     let observed = f64_vec(&g["inputs"]["observed"]);
-    let run = |objective: &str, method: &str| {
-        optimize_with_uncertainty(
-            &observed,
-            &depths,
-            &[30.0, 70.0],
-            "wetting_front",
-            false,
-            create_objective(objective).unwrap(),
-            method,
-        )
-        .unwrap()
-    };
     for objective in ["rmse", "sse"] {
-        let fit = run(objective, "fisher");
-        let se = fit.std_errors.unwrap();
-        assert!((fit.params[0] - 30.00741).abs() < 1e-3);
-        assert!((fit.params[1] - 69.71425).abs() < 1e-3);
-        assert!((se[0] - 1.048788).abs() < 1e-3, "{objective}: {se:?}");
-        assert!((se[1] - 1.047090).abs() < 1e-3, "{objective}: {se:?}");
-        // second-order term of a small-residual problem
-        for (h, f) in run(objective, "hessian").std_errors.unwrap().iter().zip(se) {
-            assert!((h / f - 1.0).abs() < 0.1, "{h} vs {f}");
+        let run = |method: &str| {
+            let fit = optimize_with_uncertainty(
+                &observed,
+                &depths,
+                &[30.0, 70.0],
+                "wetting_front",
+                false,
+                create_objective(objective).unwrap(),
+                method,
+            )
+            .unwrap();
+            let u = fit.uncertainty.unwrap();
+            let se = [u.std_errors, u.level_errors].concat();
+            let estimates = [fit.params, vec![fit.levels.0, fit.levels.1]].concat();
+            (estimates, se)
+        };
+        let (estimates, fisher) = run("fisher");
+        let (_, hessian) = run("hessian");
+        for (i, (est, se)) in NLS.iter().enumerate() {
+            assert!((estimates[i] - est).abs() < 1e-3 * se, "{estimates:?}");
+            assert!((fisher[i] / se - 1.0).abs() < 1e-3, "{fisher:?}");
+            // differs by the second-order term of a small-residual problem
+            assert!((hessian[i] / se - 1.0).abs() < 0.15, "{hessian:?}");
         }
     }
 }
+
 #[test]
 fn bootstrap_spread_matches_the_standard_errors() {
-    let g = golden();
-    let depths = f64_vec(&g["depths"]);
-    let observed = f64_vec(&g["inputs"]["observed"]);
-    let res = parametric_bootstrap(
-        &observed,
-        &depths,
-        &[30.0, 70.0],
-        "wetting_front",
-        false,
-        "rmse",
-        "auto",
-        2000,
-        Some(1),
-        "strict",
-        3,
-        true,
-    )
-    .unwrap();
-    // nls estimates and standard errors, see standard_errors_match_r_nls
-    for (j, (est, se)) in [(30.00741, 1.048788), (69.71425, 1.047090)]
-        .iter()
-        .enumerate()
-    {
-        let v: Vec<f64> = res.parameter_samples.iter().map(|p| p[j]).collect();
+    let samples = replay(&golden(), 2000, true).samples;
+    assert!(samples.len() > 1990);
+    for (i, (est, se)) in NLS.iter().enumerate() {
+        let v: Vec<f64> = samples
+            .iter()
+            .map(|s| [s.params[0], s.params[1], s.levels.0, s.levels.1][i])
+            .collect();
         let n = v.len() as f64;
         let mean = v.iter().sum::<f64>() / n;
         let sd = (v.iter().map(|x| (x - mean).powi(2)).sum::<f64>() / n).sqrt();
-        assert!((res.fitted_params[j] - est).abs() < 1e-3);
-        assert!((mean - est).abs() < 0.5 * se, "{mean} vs {est}");
-        assert!((sd / se - 1.0).abs() < 0.25, "{sd} vs {se}");
+        assert!((mean - est).abs() < 0.25 * se, "{i}: {mean} vs {est}");
+        assert!((sd / se - 1.0).abs() < 0.15, "{i}: {sd} vs {se}");
     }
 }

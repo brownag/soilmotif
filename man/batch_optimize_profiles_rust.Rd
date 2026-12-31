@@ -39,7 +39,7 @@ batch_optimize_profiles_rust(
 list with results (handled by batch_optimize_profiles user wrapper)
 }
 \description{
-Returns a list: profile_ids, params, rmse_values, converged, errors,
+Returns a list: profile_ids, params, levels, rmse_values, converged, errors,
 method, summary, failed_count.
 }
 \keyword{internal}

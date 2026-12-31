@@ -129,16 +129,6 @@ SEXP savvy_objective_weighted_rmse_rust__impl(SEXP c_arg__observed, SEXP c_arg__
     return handle_result(res);
 }
 
-SEXP savvy_optimize_profile_rust__impl(SEXP c_arg__observed, SEXP c_arg__x, SEXP c_arg__initial_params, SEXP c_arg__shape_type, SEXP c_arg__ascending) {
-    SEXP res = savvy_optimize_profile_rust__ffi(c_arg__observed, c_arg__x, c_arg__initial_params, c_arg__shape_type, c_arg__ascending);
-    return handle_result(res);
-}
-
-SEXP savvy_optimize_profile_rust_flexible__impl(SEXP c_arg__observed, SEXP c_arg__x, SEXP c_arg__initial_params, SEXP c_arg__shape_type, SEXP c_arg__ascending, SEXP c_arg__objective_type, SEXP c_arg__algorithm) {
-    SEXP res = savvy_optimize_profile_rust_flexible__ffi(c_arg__observed, c_arg__x, c_arg__initial_params, c_arg__shape_type, c_arg__ascending, c_arg__objective_type, c_arg__algorithm);
-    return handle_result(res);
-}
-
 SEXP savvy_optimize_with_uncertainty_rust__impl(SEXP c_arg__observed, SEXP c_arg__x, SEXP c_arg__initial_params, SEXP c_arg__shape_type, SEXP c_arg__ascending, SEXP c_arg__objective_type, SEXP c_arg__uncertainty_method) {
     SEXP res = savvy_optimize_with_uncertainty_rust__ffi(c_arg__observed, c_arg__x, c_arg__initial_params, c_arg__shape_type, c_arg__ascending, c_arg__objective_type, c_arg__uncertainty_method);
     return handle_result(res);
@@ -179,8 +169,6 @@ static const R_CallMethodDef CallEntries[] = {
     {"savvy_objective_rmse_rust__impl", (DL_FUNC) &savvy_objective_rmse_rust__impl, 2},
     {"savvy_objective_sse_rust__impl", (DL_FUNC) &savvy_objective_sse_rust__impl, 2},
     {"savvy_objective_weighted_rmse_rust__impl", (DL_FUNC) &savvy_objective_weighted_rmse_rust__impl, 5},
-    {"savvy_optimize_profile_rust__impl", (DL_FUNC) &savvy_optimize_profile_rust__impl, 5},
-    {"savvy_optimize_profile_rust_flexible__impl", (DL_FUNC) &savvy_optimize_profile_rust_flexible__impl, 7},
     {"savvy_optimize_with_uncertainty_rust__impl", (DL_FUNC) &savvy_optimize_with_uncertainty_rust__impl, 7},
     {"savvy_recommend_optimizer_rust__impl", (DL_FUNC) &savvy_recommend_optimizer_rust__impl, 3},
     {"savvy_shape_eval_rust__impl", (DL_FUNC) &savvy_shape_eval_rust__impl, 4},

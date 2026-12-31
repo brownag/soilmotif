@@ -1,42 +1,7 @@
 {
-  "schema_version": "soilmotif.draws.v1",
-  "draw_index": [
-    0,
-    1,
-    2,
-    3,
-    4,
-    5,
-    6,
-    7
-  ],
-  "param_names": [
-    "start_depth",
-    "end_depth"
-  ],
-  "param_values": [
-    28.948789390564343,
-    69.60810306683751,
-    29.996476018067447,
-    69.73509482575096,
-    30.2636338219365,
-    69.99841968792938,
-    28.88239107499426,
-    70.61087567070987,
-    28.738445168547237,
-    70.67213649571424,
-    29.04095892832658,
-    70.66345363896579,
-    30.358853182115123,
-    69.28821845531473,
-    29.23477661353546,
-    70.52024308991255
-  ],
-  "shape_family": "wetting_front",
   "ascending": false,
-  "obs_min": 0.95,
-  "obs_max": 5.09,
-  "scale_method": "proportional",
+  "atol": 1e-6,
+  "depth_units": "cm",
   "depths": [
     5.0,
     13.0,
@@ -51,25 +16,26 @@
     85.0,
     93.0
   ],
-  "depth_units": "cm",
-  "value_units": "g C/kg",
-  "dtype": "f64",
-  "layout": "row_major",
-  "seed": 42,
-  "method": "parametric",
-  "valid_mask": [
-    true,
-    true,
-    true,
-    true,
-    true,
-    true,
-    true,
-    true
+  "draw_index": [
+    0,
+    1,
+    2,
+    3,
+    4,
+    5,
+    6,
+    7
   ],
-  "atol": 1e-12,
-  "rtol": 1e-12,
+  "dtype": "f64",
   "inputs": {
+    "fallback_strategy": "strict",
+    "initial_params": [
+      30.0,
+      70.0
+    ],
+    "max_retries": 3,
+    "n_bootstrap": 8,
+    "objective": "rmse",
     "observed": [
       5.09,
       5.06,
@@ -84,14 +50,66 @@
       0.97,
       0.95
     ],
-    "initial_params": [
-      30.0,
-      70.0
-    ],
-    "objective": "rmse",
-    "optimizer": "auto",
-    "fallback_strategy": "strict",
-    "max_retries": 3,
-    "n_bootstrap": 8
-  }
+    "optimizer": "auto"
+  },
+  "layout": "row_major",
+  "level_values": [
+    0.9614214477790588,
+    4.970438248546049,
+    1.0266798651459204,
+    5.001107103081305,
+    0.9876912575132661,
+    5.017953039791228,
+    1.0241078977094458,
+    5.051497842327558,
+    1.0127497396746876,
+    4.999801318301755,
+    0.965594608821859,
+    4.989974876940475,
+    0.9850362961114874,
+    4.997895269832006,
+    1.0180771020447494,
+    4.977099559222917
+  ],
+  "method": "parametric",
+  "obs_max": 5.09,
+  "obs_min": 0.95,
+  "param_names": [
+    "start_depth",
+    "end_depth"
+  ],
+  "param_values": [
+    31.420551813799804,
+    68.30763568678967,
+    31.434946080362252,
+    68.00389141269235,
+    32.093614572639844,
+    68.18704405657239,
+    29.261537730900145,
+    69.82521066770275,
+    31.677714882030862,
+    68.1311087938295,
+    31.92189232855881,
+    68.90333629366293,
+    31.73551520405215,
+    68.15996568274804,
+    31.79974480444114,
+    68.41177605704262
+  ],
+  "rtol": 1e-6,
+  "scale_method": "proportional",
+  "schema_version": "soilmotif.draws.v1",
+  "seed": 42,
+  "shape_family": "wetting_front",
+  "valid_mask": [
+    true,
+    true,
+    true,
+    true,
+    true,
+    true,
+    true,
+    true
+  ],
+  "value_units": "g C/kg"
 }

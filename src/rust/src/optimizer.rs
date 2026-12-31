@@ -1,23 +1,18 @@
-//! Single-profile optimization with pluggable objective functions
+//! Single-profile fits: search the shape parameters, solve for the two levels
 //!
-//! Provides a trait-based architecture where different objective functions
-//! (RMSE, SSE, MAE, R²) can be plugged in without modifying optimizer code.
-//!
-//! # Architecture
-//!
-//! - `ObjectiveFunction` trait: Any type implementing cost(&[f64]) -> f64
-//! - Concrete implementations: `RmseObjective`, `SseObjective`, `MaeObjective`, `R2Objective`
-//! - Optimizer: Custom optimization with argmin framework prepared for Phase 3
-//! - Flexibility: New objectives can be added without touching optimizer code
+//! A profile is modelled as `lower + (upper - lower) * shape(depth)`, with
+//! `upper >= lower` so that the direction of the shape has a meaning. For given
+//! shape parameters the best levels have a closed form, so only the shape
+//! parameters are searched. "uniform" is the exception: its one parameter is the
+//! level, and the scale is the range of the data.
 
 use crate::objective::{mae, r_squared, rmse, sse};
 use crate::shape_functions::{eval_shape, eval_shape_gradient};
+use crate::uncertainty::{covariance_from_curvature, UncertaintyResult};
 use argmin::core::*;
 use argmin::solver::neldermead::NelderMead;
+use rayon::prelude::*;
 use std::sync::Arc;
-
-// Implement required math traits for Vec<f64> to work with argmin solvers
-// Note: argmin provides native support for Vec<f64>, so no custom wrapper needed
 
 /// Algorithm types available for optimization
 #[derive(Debug, Clone, PartialEq)]
@@ -34,145 +29,25 @@ pub enum AlgorithmType {
     NewtonCG,
 }
 
-/// Result of optimization attempt
+/// Lower and upper level of a fitted curve
+pub type Levels = (f64, f64);
+
+/// Result of a fit
 #[derive(Debug, Clone)]
 pub struct OptimResult {
     pub params: Vec<f64>,
+    pub levels: Levels,
+    pub fitted: Vec<f64>,
+    /// Objective in the units of the data
     pub final_cost: f64,
-    pub iterations: u64,
     pub converged: bool,
-    pub method: String,
-    pub lower_bounds: Option<Vec<f64>>,
-    pub upper_bounds: Option<Vec<f64>>,
-    // Uncertainty quantification fields
-    pub std_errors: Option<Vec<f64>>, // Parameter standard errors
-    pub cov_matrix: Option<Vec<Vec<f64>>>, // Full covariance matrix
-    pub correlations: Option<Vec<Vec<f64>>>, // Parameter correlations
-    pub uncertainty_method: Option<String>, // Method used ("hessian", "fisher", "jackknife", etc.)
-}
-
-/// Wrapper to implement argmin::CostFunction for shape optimization
-///
-/// Holds the observed data, shape parameters, and objective function
-/// to enable argmin-based optimization.
-///
-/// Key design: observed data is NORMALIZED to [0,1] so optimizer works in universal
-/// [0,1] space. Parameters returned work with any data range when combined with R's
-/// sm_motif scaling.
-#[derive(Clone)]
-struct ShapeCostFunction {
-    observed_normalized: Vec<f64>, // Normalized to [0,1]
-    x: Vec<f64>,
-    shape_type: String,
-    ascending: bool,
-    objective: Arc<dyn ObjectiveFunction>,
-}
-
-/// Smallest and largest value: the scale a fit maps the [0, 1] shape onto
-pub fn value_range(observed: &[f64]) -> (f64, f64) {
-    observed
-        .iter()
-        .fold((f64::INFINITY, f64::NEG_INFINITY), |(lo, hi), &v| {
-            (lo.min(v), hi.max(v))
-        })
-}
-
-/// Map `range` to [0, 1]; constant data go to 0.5
-fn normalize(observed: &[f64], (lo, hi): (f64, f64)) -> Vec<f64> {
-    if hi - lo < 1e-10 {
-        vec![0.5; observed.len()]
-    } else {
-        observed.iter().map(|&o| (o - lo) / (hi - lo)).collect()
-    }
-}
-
-impl ShapeCostFunction {
-    /// Create a new ShapeCostFunction, normalizing observed data to [0,1]
-    ///
-    /// This ensures optimizer works in universal [0,1] space regardless of data range.
-    /// Parameters found for any dataset (original or bootstrap synthetic) will be comparable.
-    fn new(
-        observed: Vec<f64>,
-        x: Vec<f64>,
-        shape_type: String,
-        ascending: bool,
-        objective: Arc<dyn ObjectiveFunction>,
-        range: (f64, f64),
-    ) -> Self {
-        let observed_normalized = normalize(&observed, range);
-
-        ShapeCostFunction {
-            observed_normalized,
-            x,
-            shape_type,
-            ascending,
-            objective,
-        }
-    }
-}
-
-impl CostFunction for ShapeCostFunction {
-    type Param = Vec<f64>;
-    type Output = f64;
-
-    fn cost(&self, param: &Self::Param) -> Result<Self::Output, Error> {
-        match eval_shape(&self.shape_type, &self.x, param, self.ascending) {
-            Ok(shape_output) => {
-                // Compare shape output [0,1] directly to normalized observed [0,1]
-                // No scaling needed - everything in normalized space
-                Ok(self
-                    .objective
-                    .cost(&self.observed_normalized, &shape_output, &self.x))
-            }
-            Err(e) => Err(Error::msg(format!("Shape evaluation error: {}", e))),
-        }
-    }
-}
-
-/// Implement Gradient trait for gradient-based optimization
-impl Gradient for ShapeCostFunction {
-    type Param = Vec<f64>;
-    type Gradient = Vec<f64>;
-
-    fn gradient(&self, param: &Self::Param) -> Result<Self::Gradient, Error> {
-        // Get shape gradients: ∂shape/∂params
-        let shape_gradients = eval_shape_gradient(&self.shape_type, &self.x, param, self.ascending)
-            .map_err(|e| Error::msg(format!("Gradient evaluation error: {}", e)))?;
-
-        // Get predicted values (in [0,1])
-        let shape_output = eval_shape(&self.shape_type, &self.x, param, self.ascending)
-            .map_err(|e| Error::msg(format!("Shape evaluation error: {}", e)))?;
-
-        // Compute gradient of cost function using chain rule
-        // For RMSE: ∂RMSE/∂θ = (1/n) * Σ[(predicted - observed) * (∂predicted/∂θ)]
-        // Both predicted and observed are in [0,1] - no scaling needed
-        let n = self.observed_normalized.len() as f64;
-        let mut grad = vec![0.0; param.len()];
-
-        for j in 0..param.len() {
-            let mut sum = 0.0;
-            for i in 0..self.observed_normalized.len() {
-                let residual = shape_output[i] - self.observed_normalized[i];
-                // Direct gradient in normalized [0,1] space
-                sum += residual * shape_gradients[i][j];
-            }
-            // For RMSE gradient
-            let current_cost = self.cost(param).unwrap_or(1.0);
-            grad[j] = if current_cost > 1e-10 {
-                sum / (n * current_cost)
-            } else {
-                sum / n
-            };
-        }
-
-        Ok(grad)
-    }
+    pub uncertainty: Option<UncertaintyResult>,
 }
 
 /// Trait for pluggable objective functions
 ///
 /// Any type implementing this trait can be used with the optimizer.
-/// This allows swapping between RMSE, SSE, MAE, R², and custom objectives
+/// This allows swapping between RMSE, SSE, MAE, R^2, and custom objectives
 /// without modifying optimizer code.
 pub trait ObjectiveFunction: Send + Sync {
     /// Compute objective (cost) for given predicted vs observed data
@@ -223,14 +98,14 @@ impl ObjectiveFunction for MaeObjective {
     }
 }
 
-/// R² (Coefficient of Determination) objective
+/// R^2 (Coefficient of Determination) objective
 ///
 /// Note: For maximization, cost is (1.0 - r2) so we can minimize
 pub struct R2Objective;
 
 impl ObjectiveFunction for R2Objective {
     fn cost(&self, observed: &[f64], predicted: &[f64], _depths: &[f64]) -> f64 {
-        // Convert to minimization: minimize (1 - r²)
+        // Convert to minimization: minimize (1 - r^2)
         1.0 - r_squared(observed, predicted)
     }
 
@@ -257,95 +132,6 @@ pub fn create_objective(objective_name: &str) -> Result<Arc<dyn ObjectiveFunctio
             objective_name
         )),
     }
-}
-
-/// Optimize using argmin's Nelder-Mead solver
-///
-/// Uses argmin's battle-tested Nelder-Mead implementation instead of custom code
-pub fn optimize_nelder_mead(
-    observed: &[f64],
-    x: &[f64],
-    initial_params: &[f64],
-    shape_type: &str,
-    ascending: bool,
-    objective: Arc<dyn ObjectiveFunction>,
-    max_iters: u64,
-    _tol: f64,
-    range: (f64, f64),
-) -> Result<OptimResult, String> {
-    if observed.len() != x.len() {
-        return Err("observed and x must have same length".to_string());
-    }
-    if initial_params.is_empty() {
-        return Err("initial_params cannot be empty".to_string());
-    }
-
-    // Create the cost function wrapper - always normalizes observed data to [0,1]
-    let cost_fn = ShapeCostFunction::new(
-        observed.to_vec(),
-        x.to_vec(),
-        shape_type.to_string(),
-        ascending,
-        objective.clone(),
-        range,
-    );
-
-    // Create proper initial simplex for Nelder-Mead
-    // Need n+1 points for n-dimensional optimization
-    let n_params = initial_params.len();
-    let mut simplex = Vec::with_capacity(n_params + 1);
-
-    // First simplex point: the initial parameters
-    simplex.push(initial_params.to_vec());
-
-    // Remaining points: perturbed versions (standard Nelder-Mead initialization)
-    for i in 0..n_params {
-        let mut point = initial_params.to_vec();
-        point[i] += 0.1 * (initial_params[i].abs().max(1.0));
-        simplex.push(point);
-    }
-
-    // Create Nelder-Mead solver with the full simplex
-    let solver = NelderMead::<Vec<f64>, f64>::new(simplex);
-
-    // Set up executor - crucially, sync the state with the solver's initial point
-    let executor = Executor::new(cost_fn, solver).configure(|state| {
-        state
-            .param(initial_params.to_vec())
-            .max_iters(max_iters as u64)
-    });
-
-    // Run optimization
-    let result = executor
-        .run()
-        .map_err(|e| format!("Optimization failed: {:?}", e))?;
-
-    // Extract results safely - use correct argmin state accessors
-    let state = result.state();
-    let best_param = state
-        .get_best_param()
-        .cloned()
-        .unwrap_or_else(|| initial_params.to_vec());
-    let final_cost = state.get_best_cost();
-
-    // Correctly extract iteration count from argmin state
-    // For convergence: if we got a result with finite cost, consider it converged
-    let iterations = state.get_iter();
-    let converged = final_cost.is_finite();
-
-    Ok(OptimResult {
-        params: best_param,
-        final_cost,
-        iterations,
-        converged,
-        method: "NelderMead-argmin".to_string(),
-        lower_bounds: None,
-        upper_bounds: None,
-        std_errors: None,
-        cov_matrix: None,
-        correlations: None,
-        uncertainty_method: None,
-    })
 }
 
 /// Recommend optimization algorithm based on problem characteristics
@@ -397,357 +183,455 @@ pub fn recommend_algorithm(n_params: usize, _n_obs: usize, objective_type: &str)
     }
 }
 
-/// Grid search fallback: exhaustive search over parameter space
-///
-/// Used if Nelder-Mead fails or as a robust starting point.
-pub fn optimize_grid_search(
-    observed: &[f64],
-    x: &[f64],
-    param_ranges: &[Vec<f64>],
-    shape_type: &str,
+/// Cost of an unusable parameter set; finite because the simplex sorts and averages costs
+const REJECTED: f64 = 1e100;
+
+/// Number of quantities fitted to the data, levels included
+pub fn n_fitted(shape_type: &str, n_params: usize) -> usize {
+    match shape_type {
+        "uniform" => 1,
+        "exponential" => 3, // the surface value cancels against the levels
+        "gradational" | "wetting_front" | "sigmoid" | "peak" => 4,
+        "abrupt" => n_params.min(2) + 2,
+        "minimax" => 6,
+        _ => n_params + 2,
+    }
+}
+
+fn value_range(v: &[f64]) -> (f64, f64) {
+    v.iter()
+        .fold((f64::INFINITY, f64::NEG_INFINITY), |(lo, hi), &a| {
+            (lo.min(a), hi.max(a))
+        })
+}
+
+/// Least-squares levels with `upper >= lower`
+fn fit_levels(observed: &[f64], shape: &[f64]) -> Levels {
+    let n = observed.len() as f64;
+    let mean_y = observed.iter().sum::<f64>() / n;
+    let mean_s = shape.iter().sum::<f64>() / n;
+    let (mut ss, mut sy) = (0.0, 0.0);
+    for (y, s) in observed.iter().zip(shape) {
+        ss += (s - mean_s) * (s - mean_s);
+        sy += (s - mean_s) * (y - mean_y);
+    }
+    // no slope to estimate, or the data run against the shape: a flat line
+    if !(ss > 1e-12 * n) || sy <= 0.0 {
+        return (mean_y, mean_y);
+    }
+    let slope = sy / ss;
+    let lower = mean_y - slope * mean_s;
+    (lower, lower + slope)
+}
+
+fn curve(shape: &[f64], (lower, upper): Levels) -> Vec<f64> {
+    shape.iter().map(|s| lower + (upper - lower) * s).collect()
+}
+
+/// One profile and the shape to fit to it
+#[derive(Clone)]
+struct Profile<'a> {
+    observed: &'a [f64],
+    x: &'a [f64],
+    shape_type: &'a str,
     ascending: bool,
     objective: Arc<dyn ObjectiveFunction>,
-    range: (f64, f64),
-) -> Result<OptimResult, String> {
-    if param_ranges.is_empty() {
-        return Err("param_ranges cannot be empty".to_string());
-    }
+    x_range: (f64, f64),
+    /// Levels of "uniform"
+    y_range: Levels,
+    spread: f64,
+}
 
-    let observed_normalized = normalize(observed, range);
-
-    let mut best_params = vec![0.0; param_ranges.len()];
-    let mut best_cost = f64::INFINITY;
-    let mut count = 0u64;
-
-    // Grid search: iterate over all combinations recursively
-    fn grid_search_recursive(
-        depth: usize,
-        param_ranges: &[Vec<f64>],
-        current_params: &mut Vec<f64>,
-        observed_normalized: &[f64],
-        x: &[f64],
-        shape_type: &str,
+impl<'a> Profile<'a> {
+    fn new(
+        observed: &'a [f64],
+        x: &'a [f64],
+        shape_type: &'a str,
         ascending: bool,
-        objective: &Arc<dyn ObjectiveFunction>,
-        best_params: &mut Vec<f64>,
-        best_cost: &mut f64,
-        count: &mut u64,
-    ) -> Result<(), String> {
-        if depth == param_ranges.len() {
-            // Evaluate this combination
-            let pred = eval_shape(shape_type, x, current_params, ascending)
-                .map_err(|e| format!("eval_shape failed: {}", e))?;
-            // Compare in normalized [0,1] space, just like ShapeCostFunction does
-            let cost = objective.cost(observed_normalized, &pred, x);
-
-            *count += 1;
-            if cost < *best_cost {
-                *best_cost = cost;
-                *best_params = current_params.clone();
-            }
-            return Ok(());
+        objective: Arc<dyn ObjectiveFunction>,
+    ) -> Result<Self, String> {
+        if observed.len() != x.len() {
+            return Err(format!(
+                "{} observed values for {} depths",
+                observed.len(),
+                x.len()
+            ));
         }
-
-        // Try every supplied value for this parameter
-        for &p in &param_ranges[depth] {
-            current_params[depth] = p;
-            grid_search_recursive(
-                depth + 1,
-                param_ranges,
-                current_params,
-                observed_normalized,
-                x,
-                shape_type,
-                ascending,
-                objective,
-                best_params,
-                best_cost,
-                count,
-            )?;
+        if observed.is_empty() {
+            return Err("no observed values".to_string());
         }
-
-        Ok(())
-    }
-
-    let mut current_params = vec![0.0; param_ranges.len()];
-    grid_search_recursive(
-        0,
-        param_ranges,
-        &mut current_params,
-        &observed_normalized,
-        x,
-        shape_type,
-        ascending,
-        &objective,
-        &mut best_params,
-        &mut best_cost,
-        &mut count,
-    )?;
-
-    Ok(OptimResult {
-        params: best_params,
-        final_cost: best_cost,
-        iterations: count,
-        converged: true,
-        method: format!("Grid-Search({} evals)", count),
-        lower_bounds: None,
-        upper_bounds: None,
-        std_errors: None,
-        cov_matrix: None,
-        correlations: None,
-        uncertainty_method: None,
-    })
-}
-
-/// Optimize with automatic fallback strategy
-///
-/// 1. For 1D problems: use grid search (argmin NelderMead has bugs with 1D)
-/// 2. For N>1D: Try Nelder-Mead first
-/// 3. If Nelder-Mead fails: fall back to grid search
-///
-/// This is the main entry point for optimization with flexible objectives.
-pub fn optimize_with_fallback(
-    observed: &[f64],
-    x: &[f64],
-    initial_params: &[f64],
-    shape_type: &str,
-    ascending: bool,
-    objective: Arc<dyn ObjectiveFunction>,
-) -> Result<OptimResult, String> {
-    let range = value_range(observed);
-    optimize_on_scale(
-        observed,
-        x,
-        initial_params,
-        shape_type,
-        ascending,
-        objective,
-        range,
-    )
-}
-
-/// `optimize_with_fallback` with a given scale instead of the range of `observed`
-///
-/// Bootstrap refits use the scale of the original data. The range of a resample
-/// grows with its noise, which would shift every refitted parameter.
-pub fn optimize_on_scale(
-    observed: &[f64],
-    x: &[f64],
-    initial_params: &[f64],
-    shape_type: &str,
-    ascending: bool,
-    objective: Arc<dyn ObjectiveFunction>,
-    range: (f64, f64),
-) -> Result<OptimResult, String> {
-    // argmin panics when the cost function fails, so reject bad input here
-    if observed.len() != x.len() {
-        return Err(format!(
-            "{} observed values for {} depths",
-            observed.len(),
-            x.len()
-        ));
-    }
-    if observed.is_empty() {
-        return Err("no observed values".to_string());
-    }
-    if !observed
-        .iter()
-        .chain(x)
-        .chain(initial_params)
-        .all(|v| v.is_finite())
-    {
-        return Err("observed values, depths and parameters must be finite".to_string());
-    }
-    eval_shape(shape_type, x, initial_params, ascending)?;
-
-    // Special case: 1-dimensional problems
-    // argmin's NelderMead has issues with 1D (underflow in simplex indexing)
-    // Grid search is more robust and efficient for single-parameter optimization
-    if initial_params.len() == 1 {
-        // Define reasonable parameter ranges for 1D grid search
-        let param_ranges = match shape_type {
-            // Uniform shape: single parameter typically in range [0, 1]
-            "uniform" => vec![vec![0.0, 0.1, 0.2, 0.3, 0.4, 0.5, 0.6, 0.7, 0.8, 0.9, 1.0]],
-            // Other shapes: search around initial parameter
-            _ => vec![vec![
-                (initial_params[0] - 50.0).max(0.1),
-                initial_params[0] - 25.0,
-                initial_params[0],
-                initial_params[0] + 25.0,
-                initial_params[0] + 50.0,
-            ]],
-        };
-
-        let mut best = optimize_grid_search(
+        if !observed.iter().chain(x).all(|v| v.is_finite()) {
+            return Err("observed values and depths must be finite".to_string());
+        }
+        let (lo, hi) = value_range(observed);
+        Ok(Profile {
             observed,
             x,
-            &param_ranges,
             shape_type,
             ascending,
-            objective.clone(),
-            range,
-        )?;
-        // Zoom in on the best value: each pass covers one old step on each side
-        let mut step = param_ranges[0][2] - param_ranges[0][1];
-        for _ in 0..12 {
-            let center = best.params[0];
-            let values: Vec<f64> = (-5..=5)
-                .map(|i| center + i as f64 * step / 5.0)
-                .map(|v| {
-                    if shape_type == "uniform" {
-                        v.clamp(0.0, 1.0)
+            objective,
+            x_range: value_range(x),
+            y_range: (lo, hi),
+            spread: hi - lo,
+        })
+    }
+
+    /// Keep the search where the parameters mean something: ordered depths,
+    /// positive widths, centers inside the profile
+    fn canonical(&self, params: &[f64]) -> Vec<f64> {
+        let mut p = params.to_vec();
+        let (lo, hi) = self.x_range;
+        let width = hi - lo;
+        match (self.shape_type, p.len()) {
+            // a ramp that starts or ends outside the profile is the same line
+            // with other levels; start > end is a ramp in the other direction
+            ("gradational", 2..) => {
+                p[0] = p[0].clamp(lo, hi);
+                p[1] = p[1].clamp(lo, hi);
+            }
+            ("wetting_front", 2..) => {
+                if p[0] > p[1] {
+                    p.swap(0, 1);
+                }
+                p[0] = p[0].clamp(lo - width, hi);
+                p[1] = p[1].clamp(lo, hi + width);
+            }
+            ("abrupt", 1) => p[0] = p[0].clamp(lo, hi),
+            ("abrupt" | "peak" | "minimax", n @ 2..) => {
+                let floor = if self.shape_type == "abrupt" {
+                    0.1
+                } else {
+                    1e-6
+                };
+                for (i, v) in p.iter_mut().take(n.min(4)).enumerate() {
+                    *v = if i % 2 == 0 {
+                        v.clamp(lo, hi)
                     } else {
-                        v
+                        v.abs().clamp(floor, (2.0 * width).max(floor))
+                    };
+                }
+            }
+            _ => {}
+        }
+        p
+    }
+
+    fn evaluate(&self, params: &[f64]) -> Result<(Levels, Vec<f64>), String> {
+        let shape = eval_shape(
+            self.shape_type,
+            self.x,
+            &self.canonical(params),
+            self.ascending,
+        )?;
+        let levels = if self.shape_type == "uniform" {
+            self.y_range
+        } else {
+            fit_levels(self.observed, &shape)
+        };
+        let fitted = curve(&shape, levels);
+        Ok((levels, fitted))
+    }
+
+    fn cost_of(&self, params: &[f64]) -> f64 {
+        match self.evaluate(params) {
+            Ok((_, fitted)) => {
+                let cost = self.objective.cost(self.observed, &fitted, self.x);
+                if cost.is_finite() {
+                    cost
+                } else {
+                    REJECTED
+                }
+            }
+            Err(_) => REJECTED,
+        }
+    }
+
+    /// The level that minimizes the objective of a constant curve
+    fn center(&self) -> f64 {
+        let n = self.observed.len();
+        if self.objective.name() != "MAE" {
+            return self.observed.iter().sum::<f64>() / n as f64;
+        }
+        let mut v = self.observed.to_vec();
+        v.sort_by(f64::total_cmp);
+        (v[(n - 1) / 2] + v[n / 2]) / 2.0
+    }
+
+    /// Cost of shape parameters followed by lower and upper level
+    fn cost_with_levels(&self, all: &[f64]) -> f64 {
+        let (p, l) = all.split_at(all.len() - 2);
+        if l[1] < l[0] {
+            return REJECTED;
+        }
+        match eval_shape(self.shape_type, self.x, &self.canonical(p), self.ascending) {
+            Ok(shape) => {
+                let fitted = curve(&shape, (l[0], l[1]));
+                let cost = self.objective.cost(self.observed, &fitted, self.x);
+                if cost.is_finite() {
+                    cost
+                } else {
+                    REJECTED
+                }
+            }
+            Err(_) => REJECTED,
+        }
+    }
+
+    fn steps(&self, params: &[f64]) -> Vec<f64> {
+        let width = self.x_range.1 - self.x_range.0;
+        params
+            .iter()
+            .map(|p| (0.1 * p.abs()).max(0.05 * width).max(1e-3))
+            .collect()
+    }
+
+    /// Nelder-Mead from `start`, restarted once so that a collapsed simplex
+    /// does not pass for an optimum
+    fn simplex(
+        &self,
+        start: &[f64],
+        steps: &[f64],
+        with_levels: bool,
+    ) -> Result<(Vec<f64>, bool), String> {
+        let tolerance = 1e-10 * self.objective.cost(&[0.0], &[self.spread], &[0.0]).abs();
+        let mut best = start.to_vec();
+        let mut converged = false;
+        for _ in 0..2 {
+            let mut points = vec![best.clone()];
+            for (i, step) in steps.iter().enumerate() {
+                let mut p = best.clone();
+                p[i] += step;
+                points.push(p);
+            }
+            let solver = NelderMead::<Vec<f64>, f64>::new(points)
+                .with_sd_tolerance(tolerance.max(f64::EPSILON))
+                .map_err(|e| e.to_string())?;
+            let search = Search {
+                profile: self.clone(),
+                with_levels,
+            };
+            let result = Executor::new(search, solver)
+                .configure(|state| state.max_iters(2000))
+                .run()
+                .map_err(|e| e.to_string())?;
+            let state = result.state();
+            converged = matches!(
+                state.get_termination_status(),
+                TerminationStatus::Terminated(TerminationReason::SolverConverged)
+            );
+            if let Some(p) = state.get_best_param() {
+                best = p.clone();
+            }
+        }
+        Ok((best, converged))
+    }
+
+    /// Decay rate of "exponential": scan the rates that show in this profile,
+    /// then narrow the best interval
+    fn decay_rate(&self, start: &[f64]) -> Vec<f64> {
+        let width = (self.x_range.1 - self.x_range.0).max(1e-9);
+        let with_rate = |log_rate: f64| {
+            let mut p = start.to_vec();
+            p[1] = log_rate.exp();
+            p
+        };
+        let (from, to, n) = ((1e-2 / width).ln(), (1e3 / width).ln(), 60);
+        let step = (to - from) / n as f64;
+        let best = (0..=n)
+            .map(|i| from + i as f64 * step)
+            .map(|r| (r, self.cost_of(&with_rate(r))))
+            .min_by(|a, b| a.1.total_cmp(&b.1))
+            .map_or(from, |b| b.0);
+        // golden section
+        let ratio = (5.0_f64.sqrt() - 1.0) / 2.0;
+        let (mut a, mut b) = (best - step, best + step);
+        for _ in 0..50 {
+            let (c, d) = (b - ratio * (b - a), a + ratio * (b - a));
+            if self.cost_of(&with_rate(c)) <= self.cost_of(&with_rate(d)) {
+                b = d;
+            } else {
+                a = c;
+            }
+        }
+        with_rate((a + b) / 2.0)
+    }
+
+    /// Starting points that cover the profile, for shapes with several optima
+    fn candidates(&self, start: &[f64]) -> Vec<Vec<f64>> {
+        let (lo, hi) = self.x_range;
+        let width = hi - lo;
+        let at = |k: usize| lo + width * k as f64 / 8.0;
+        let widths = [width / 40.0, width / 15.0, width / 6.0, width / 2.5];
+        let mut out: Vec<Vec<f64>> = Vec::new();
+        match self.shape_type {
+            "gradational" | "wetting_front" => {
+                let reversed = self.shape_type == "gradational" && start[0] > start[1];
+                for i in 0..8 {
+                    for j in (i + 1)..=8 {
+                        out.push(vec![at(i), at(j)]);
+                        if reversed {
+                            out.push(vec![at(j), at(i)]);
+                        }
                     }
-                })
-                .collect();
-            let finer = optimize_grid_search(
-                observed,
-                x,
-                &[values],
-                shape_type,
-                ascending,
-                objective.clone(),
-                range,
-            )?;
-            if finer.final_cost <= best.final_cost {
-                best = finer;
+                }
             }
-            step /= 5.0;
+            "abrupt" | "peak" => {
+                for i in 0..=8 {
+                    out.extend(widths.iter().map(|&w| vec![at(i), w]));
+                }
+            }
+            "minimax" => {
+                for i in 0..=8 {
+                    for j in (0..=8).filter(|&j| j != i) {
+                        for w in &widths[1..3] {
+                            out.push(vec![at(i), *w, at(j), *w]);
+                        }
+                    }
+                }
+            }
+            _ => {}
         }
-        return Ok(best);
+        // parameters that the shapes do not use yet are passed through
+        for p in &mut out {
+            let used = p.len();
+            p.extend(start.iter().skip(used));
+        }
+        out
     }
 
-    // For N > 1 dimensions: Try Nelder-Mead first (most robust)
-    match optimize_nelder_mead(
-        observed,
-        x,
-        initial_params,
-        shape_type,
-        ascending,
-        objective.clone(),
-        1000,
-        1e-8,
-        range,
-    ) {
-        Ok(result) => {
-            // CRITICAL: Check that parameters are reasonable, not diverged
-            // Parameters should not be excessively large/negative compared to initial
-            let params_reasonable =
-                result
-                    .params
+    /// Best shape parameters: near `start` only, or over the whole profile
+    fn search(&self, start: &[f64], whole_profile: bool) -> Result<OptimResult, String> {
+        if !start.iter().all(|v| v.is_finite()) {
+            return Err("starting parameters must be finite".to_string());
+        }
+        // argmin panics when a cost fails, so report bad parameters here
+        eval_shape(self.shape_type, self.x, start, self.ascending)?;
+
+        let (params, converged) = match (self.shape_type, start.len()) {
+            ("uniform", _) => {
+                let (lo, hi) = self.y_range;
+                let level = if hi > lo {
+                    (self.center() - lo) / (hi - lo)
+                } else {
+                    0.5
+                };
+                let mut p = start.to_vec();
+                p[0] = if self.ascending { level } else { 1.0 - level };
+                (p, true)
+            }
+            ("exponential", _) => (self.decay_rate(start), true),
+            // a hard step changes the fit only at the depths of the data
+            ("abrupt", 1) => {
+                let best = self
+                    .x
                     .iter()
-                    .zip(initial_params.iter())
-                    .all(|(&p, &init)| {
-                        // Allow parameters to vary by up to 10x from initial, or be within [-1000, 1000]
-                        let abs_p = p.abs();
-                        let abs_init = init.abs().max(1.0);
-                        abs_p <= abs_init * 10.0 && abs_p <= 10000.0
-                    });
-
-            if result.converged && result.final_cost.is_finite() && params_reasonable {
-                return Ok(result);
+                    .map(|&d| (d, self.cost_of(&[d])))
+                    .min_by(|a, b| a.1.total_cmp(&b.1))
+                    .map_or(start[0], |b| b.0);
+                (vec![best], true)
             }
+            _ => {
+                let mut starts = vec![start.to_vec()];
+                if whole_profile {
+                    let mut others: Vec<(f64, Vec<f64>)> = self
+                        .candidates(start)
+                        .into_iter()
+                        .map(|p| (self.cost_of(&p), p))
+                        .collect();
+                    others.sort_by(|a, b| a.0.total_cmp(&b.0));
+                    starts.extend(others.into_iter().take(3).map(|c| c.1));
+                }
+                let mut best: Option<(f64, Vec<f64>, bool)> = None;
+                for s in &starts {
+                    let (p, converged) = self.simplex(s, &self.steps(s), false)?;
+                    let cost = self.cost_of(&p);
+                    if best.as_ref().map_or(true, |b| cost < b.0) {
+                        best = Some((cost, p, converged));
+                    }
+                }
+                best.map(|b| (b.1, b.2)).ok_or("no starting point")?
+            }
+        };
+        let params = self.canonical(&params);
+        let (mut levels, mut fitted) = self.evaluate(&params)?;
+        let mut params = params;
+        if self.objective.name() == "MAE" && self.shape_type != "uniform" {
+            // the levels above are the least-squares ones: move all together
+            let mut all = params.clone();
+            all.extend([levels.0, levels.1]);
+            let steps = self
+                .steps(&params)
+                .into_iter()
+                .chain([0.05 * self.spread; 2])
+                .collect::<Vec<f64>>();
+            let (best, _) = self.simplex(&all, &steps, true)?;
+            let (p, l) = best.split_at(params.len());
+            let shape = eval_shape(self.shape_type, self.x, &self.canonical(p), self.ascending)?;
+            params = self.canonical(p);
+            levels = (l[0], l[1]);
+            fitted = curve(&shape, levels);
         }
-        Err(_e) => {
-            // Nelder-Mead failed, fall back to grid search
-        }
+        let final_cost = self.objective.cost(self.observed, &fitted, self.x);
+        let flat = self.shape_type != "uniform" && levels.1 <= levels.0;
+        let varies = self.spread > 1e-12 * self.y_range.0.abs().max(self.y_range.1.abs());
+        Ok(OptimResult {
+            params,
+            levels,
+            final_cost,
+            converged: converged && fitted.iter().all(|v| v.is_finite()) && !(flat && varies),
+            fitted,
+            uncertainty: None,
+        })
     }
-
-    // Fallback: grid search for N > 1 dimensional problems
-    // Use initial parameters as anchors for the grid search ranges
-    // This makes grid search more intelligent about where to search
-    let param_ranges = match shape_type {
-        "uniform" => vec![vec![0.0, 0.2, 0.4, 0.6, 0.8, 1.0]],
-        "wetting_front" | "sigmoid" => {
-            // For wetting_front with 2 params (start, end):
-            // Create a grid around the initial parameters
-            // Use depth range (1 to max_x) as anchor
-            let max_x = x.iter().cloned().fold(f64::NEG_INFINITY, f64::max);
-            let min_x = x.iter().cloned().fold(f64::INFINITY, f64::min);
-            let depth_range = max_x - min_x;
-
-            // If initial_params provided, use them; otherwise use reasonable defaults
-            let p1_center = if initial_params.len() > 0 {
-                initial_params[0]
-            } else {
-                depth_range / 3.0
-            };
-            let p2_center = if initial_params.len() > 1 {
-                initial_params[1]
-            } else {
-                2.0 * depth_range / 3.0
-            };
-
-            let p1_step = (depth_range / 4.0).max(1.0);
-            let p2_step = (depth_range / 4.0).max(1.0);
-
-            vec![
-                vec![
-                    (p1_center - p1_step * 2.0).max(0.0),
-                    (p1_center - p1_step).max(0.0),
-                    p1_center,
-                    p1_center + p1_step,
-                    p1_center + p1_step * 2.0,
-                ],
-                vec![
-                    (p2_center - p2_step * 2.0).max(0.0),
-                    (p2_center - p2_step).max(0.0),
-                    p2_center,
-                    p2_center + p2_step,
-                    p2_center + p2_step * 2.0,
-                ],
-            ]
-        }
-        _ => {
-            // Generic fallback: grid around initial parameters
-            initial_params
-                .iter()
-                .map(|&p| {
-                    let step = (p / 2.0).max(1.0);
-                    vec![
-                        (p - step * 2.0).max(0.0),
-                        (p - step).max(0.0),
-                        p,
-                        p + step,
-                        p + step * 2.0,
-                    ]
-                })
-                .collect()
-        }
-    };
-
-    // The grid is coarse: its best point is a last resort, not an optimum
-    let mut last_resort = optimize_grid_search(
-        observed,
-        x,
-        &param_ranges,
-        shape_type,
-        ascending,
-        objective,
-        range,
-    )?;
-    last_resort.converged = false;
-    Ok(last_resort)
 }
 
-/// Optimize with uncertainty quantification
+struct Search<'a> {
+    profile: Profile<'a>,
+    with_levels: bool,
+}
+
+impl CostFunction for Search<'_> {
+    type Param = Vec<f64>;
+    type Output = f64;
+
+    fn cost(&self, param: &Self::Param) -> Result<Self::Output, Error> {
+        Ok(if self.with_levels {
+            self.profile.cost_with_levels(param)
+        } else {
+            self.profile.cost_of(param)
+        })
+    }
+}
+
+/// Fit a shape and its levels, searching the whole profile and near `initial_params`
+pub fn fit_shape(
+    observed: &[f64],
+    x: &[f64],
+    initial_params: &[f64],
+    shape_type: &str,
+    ascending: bool,
+    objective: Arc<dyn ObjectiveFunction>,
+) -> Result<OptimResult, String> {
+    Profile::new(observed, x, shape_type, ascending, objective)?.search(initial_params, true)
+}
+
+/// Refit perturbed data near an existing fit; "uniform" keeps its range
+pub fn refit_shape(
+    observed: &[f64],
+    x: &[f64],
+    fit: &OptimResult,
+    shape_type: &str,
+    ascending: bool,
+    objective: Arc<dyn ObjectiveFunction>,
+) -> Result<OptimResult, String> {
+    let mut profile = Profile::new(observed, x, shape_type, ascending, objective)?;
+    profile.y_range = fit.levels;
+    profile.search(&fit.params, false)
+}
+
+/// `fit_shape` with standard errors by "hessian", "fisher" or "jackknife"
 ///
-/// Main entry point when uncertainty estimation is requested.
-/// Performs optimization and then computes uncertainty using the specified method.
-///
-/// # Arguments
-/// * `observed` - Observed data values
-/// * `x` - Depth values
-/// * `initial_params` - Initial parameter guess
-/// * `shape_type` - Name of shape function
-/// * `ascending` - Whether shape is ascending
-/// * `objective` - Objective function
-/// * `uncertainty_method` - "hessian", "none", or other methods
-/// * `n_obs` - Number of observations (for dof correction)
-///
-/// # Returns
-/// OptimResult with uncertainty fields populated if method is "hessian"
+/// A failed estimate leaves `uncertainty` empty; the caller reports it.
 pub fn optimize_with_uncertainty(
     observed: &[f64],
     x: &[f64],
@@ -757,253 +641,162 @@ pub fn optimize_with_uncertainty(
     objective: Arc<dyn ObjectiveFunction>,
     uncertainty_method: &str,
 ) -> Result<OptimResult, String> {
-    // First, perform standard optimization
-    let mut result = optimize_with_fallback(
-        observed,
-        x,
-        initial_params,
-        shape_type,
-        ascending,
-        objective.clone(),
-    )?;
-
-    // A failed estimate leaves the uncertainty fields empty; the caller reports it
-    let estimate = match uncertainty_method {
-        "hessian" => least_squares_uncertainty(
-            observed,
-            x,
-            &result.params,
-            shape_type,
-            ascending,
-            Curvature::Hessian,
-        ),
-        "fisher" => least_squares_uncertainty(
-            observed,
-            x,
-            &result.params,
-            shape_type,
-            ascending,
-            Curvature::Fisher,
-        ),
-        "jackknife" => compute_jackknife_uncertainty(
-            observed,
-            x,
-            &result.params,
-            shape_type,
-            ascending,
-            objective,
-        ),
-        _ => return Ok(result),
+    let profile = Profile::new(observed, x, shape_type, ascending, objective)?;
+    let mut fit = profile.search(initial_params, true)?;
+    fit.uncertainty = match (uncertainty_method, shape_type) {
+        ("hessian", _) => least_squares_uncertainty(&profile, &fit, true).ok(),
+        // the jackknife of a mean is its usual standard error
+        ("fisher", _) | ("jackknife", "uniform") => {
+            least_squares_uncertainty(&profile, &fit, false).ok()
+        }
+        ("jackknife", _) => jackknife_uncertainty(&profile, &fit).ok(),
+        _ => None,
     };
-    if let Ok(u) = estimate {
-        result.std_errors = Some(u.std_errors);
-        result.cov_matrix = Some(u.cov_matrix);
-        result.correlations = Some(u.correlations);
-        result.uncertainty_method = Some(uncertainty_method.to_string());
-    }
-
-    Ok(result)
+    Ok(fit)
 }
 
-/// Which matrix stands in for the curvature of the sum of squared errors
-#[derive(Clone, Copy, PartialEq)]
-enum Curvature {
-    /// Second derivatives, by finite differences of the analytic gradient
-    Hessian,
-    /// `J^T J`, with `J` the analytic Jacobian of the shape
-    Fisher,
-}
-
-/// Least-squares covariance `s^2 A^-1`, with `s^2 = SSE / (n - p)`
+/// Least-squares covariance `s^2 A^-1` of the parameters and levels
 ///
-/// `A` is half the Hessian of the SSE, or `J^T J`. RMSE has the same minimum as
-/// SSE, so this holds for both objectives. Both the residuals and the shape are
-/// on the normalized [0, 1] scale, which cancels in the parameter covariance.
+/// `A` is half the Hessian of the sum of squared errors, or `J^T J` (Fisher).
+/// Parameters without effect on the curve get a standard error of NaN.
 fn least_squares_uncertainty(
-    observed: &[f64],
-    x: &[f64],
-    params: &[f64],
-    shape_type: &str,
-    ascending: bool,
-    curvature: Curvature,
-) -> Result<crate::uncertainty::UncertaintyResult, String> {
-    let (n, p) = (observed.len(), params.len());
-    if n <= p {
-        return Err("Need more observations than parameters".to_string());
-    }
-    let (lo, hi) = value_range(observed);
-    if hi - lo < 1e-10 {
-        return Err("Observed values are constant".to_string());
-    }
-    let normalized = normalize(observed, (lo, hi));
-    let residuals = |q: &[f64]| -> Result<Vec<f64>, String> {
-        let pred = eval_shape(shape_type, x, q, ascending)?;
-        Ok(pred.iter().zip(&normalized).map(|(f, o)| f - o).collect())
-    };
-    let jacobian = |q: &[f64]| -> Result<Vec<Vec<f64>>, String> {
-        let j = eval_shape_gradient(shape_type, x, q, ascending)?;
-        if j.iter().any(|row| row.len() != p) {
-            return Err("Some parameters are not used by this shape".to_string());
-        }
-        Ok(j)
-    };
-    // half the gradient of the SSE
-    let half_grad = |q: &[f64]| -> Result<Vec<f64>, String> {
-        let (r, j) = (residuals(q)?, jacobian(q)?);
-        Ok((0..p)
-            .map(|k| r.iter().zip(&j).map(|(ri, row)| ri * row[k]).sum())
-            .collect())
+    profile: &Profile,
+    fit: &OptimResult,
+    second_derivatives: bool,
+) -> Result<UncertaintyResult, String> {
+    let n_params = fit.params.len();
+    let uniform = profile.shape_type == "uniform";
+    let mut at = fit.params.clone();
+    at.extend([fit.levels.0, fit.levels.1]);
+
+    // residuals and Jacobian for parameters followed by lower and upper level
+    let model = |v: &[f64]| -> Result<(Vec<f64>, Vec<Vec<f64>>), String> {
+        let (p, l) = v.split_at(n_params);
+        let shape = eval_shape(profile.shape_type, profile.x, p, profile.ascending)?;
+        let slopes = eval_shape_gradient(profile.shape_type, profile.x, p, profile.ascending)?;
+        let residuals = curve(&shape, (l[0], l[1]))
+            .iter()
+            .zip(profile.observed)
+            .map(|(f, o)| f - o)
+            .collect();
+        let jacobian = shape
+            .iter()
+            .zip(slopes)
+            .map(|(s, slope)| {
+                let mut row: Vec<f64> = (0..n_params)
+                    .map(|k| slope.get(k).map_or(0.0, |d| d * (l[1] - l[0])))
+                    .collect();
+                row.extend(if uniform { [0.0, 0.0] } else { [1.0 - s, *s] });
+                row
+            })
+            .collect();
+        Ok((residuals, jacobian))
     };
 
-    let mut a = vec![vec![0.0; p]; p];
-    match curvature {
-        Curvature::Fisher => {
-            for row in jacobian(params)? {
-                for i in 0..p {
-                    for k in 0..p {
-                        a[i][k] += row[i] * row[k];
-                    }
-                }
+    let (residuals, jacobian) = model(&at)?;
+    let size = |k: usize| jacobian.iter().map(|row| row[k].abs()).fold(0.0, f64::max);
+    let steps: Vec<f64> = at.iter().map(|v| 1e-4 * (1.0 + v.abs())).collect();
+    // a column that moves the curve by less than rounding is not estimated
+    let used: Vec<usize> = (0..at.len())
+        .filter(|&k| size(k) * at[k].abs().max(1.0) > 1e-9 * profile.spread)
+        .collect();
+    let (n, m) = (profile.observed.len(), used.len());
+    if m == 0 || (!uniform && !used.contains(&n_params)) || n <= m {
+        return Err("too little information for standard errors".to_string());
+    }
+    if !(0..n_params).any(|k| used.contains(&k)) {
+        return Err("the fitted curve is flat".to_string());
+    }
+
+    let mut a = vec![vec![0.0; m]; m];
+    if second_derivatives {
+        let half_gradient = |v: &[f64]| -> Result<Vec<f64>, String> {
+            let (r, j) = model(v)?;
+            Ok(used
+                .iter()
+                .map(|&k| r.iter().zip(&j).map(|(ri, row)| ri * row[k]).sum())
+                .collect())
+        };
+        for (c, &k) in used.iter().enumerate() {
+            let (mut up, mut down) = (at.clone(), at.clone());
+            up[k] += steps[k];
+            down[k] -= steps[k];
+            let (g_up, g_down) = (half_gradient(&up)?, half_gradient(&down)?);
+            for i in 0..m {
+                // average with the transpose to keep the matrix symmetric
+                let d = (g_up[i] - g_down[i]) / (2.0 * steps[k]);
+                a[i][c] += 0.5 * d;
+                a[c][i] += 0.5 * d;
             }
         }
-        Curvature::Hessian => {
-            for k in 0..p {
-                let h = 1e-4 * (1.0 + params[k].abs());
-                let (mut up, mut down) = (params.to_vec(), params.to_vec());
-                up[k] += h;
-                down[k] -= h;
-                let (g_up, g_down) = (half_grad(&up)?, half_grad(&down)?);
-                for i in 0..p {
-                    // average with the transpose to keep the matrix symmetric
-                    let d = (g_up[i] - g_down[i]) / (2.0 * h);
-                    a[i][k] += 0.5 * d;
-                    a[k][i] += 0.5 * d;
+    } else {
+        for row in &jacobian {
+            for i in 0..m {
+                for k in 0..m {
+                    a[i][k] += row[used[i]] * row[used[k]];
                 }
             }
         }
     }
-    let sse: f64 = residuals(params)?.iter().map(|r| r * r).sum();
-    crate::uncertainty::covariance_from_curvature(&a, sse / (n - p) as f64)
+    let variance = residuals.iter().map(|r| r * r).sum::<f64>() / (n - m) as f64;
+    let covariance = covariance_from_curvature(&a, variance)?;
+    let mut full = vec![vec![f64::NAN; at.len()]; at.len()];
+    for i in 0..m {
+        for k in 0..m {
+            full[used[i]][used[k]] = covariance[i][k];
+        }
+    }
+    Ok(UncertaintyResult::new(full, n_params))
 }
 
-/// Compute parameter standard errors via Jackknife resampling (leave-one-out)
-///
-/// Re-optimizes the model N times, each time leaving out one observation,
-/// and computes empirical standard errors from the distribution of parameter estimates.
-fn compute_jackknife_uncertainty(
-    observed: &[f64],
-    x: &[f64],
-    initial_params: &[f64],
-    shape_type: &str,
-    ascending: bool,
-    objective: Arc<dyn ObjectiveFunction>,
-) -> Result<crate::uncertainty::UncertaintyResult, String> {
-    let n_obs = observed.len();
-    let n_params = initial_params.len();
-
-    if n_obs < 2 {
-        return Err("Need at least 2 observations for Jackknife".to_string());
-    }
-
-    // Same scale for every refit, as in the bootstrap
-    let range = value_range(observed);
-
-    // Collect jackknife parameter estimates via parallel processing
-    use rayon::prelude::*;
-    let jackknife_params = (0..n_obs)
+/// Jackknife covariance: refit without each observation in turn
+fn jackknife_uncertainty(
+    profile: &Profile,
+    fit: &OptimResult,
+) -> Result<UncertaintyResult, String> {
+    let n = profile.observed.len();
+    let without = |v: &[f64], i: usize| [&v[..i], &v[i + 1..]].concat();
+    let refits = (0..n)
         .into_par_iter()
-        .map(|leave_out_idx| {
-            // Create dataset without observation at leave_out_idx
-            let observed_loo: Vec<f64> = observed
-                .iter()
-                .enumerate()
-                .filter(|(idx, _)| *idx != leave_out_idx)
-                .map(|(_, &val)| val)
-                .collect();
-
-            let x_loo: Vec<f64> = x
-                .iter()
-                .enumerate()
-                .filter(|(idx, _)| *idx != leave_out_idx)
-                .map(|(_, &val)| val)
-                .collect();
-
-            // Re-optimize on leave-one-out dataset
-            optimize_on_scale(
-                &observed_loo,
-                &x_loo,
-                initial_params,
-                shape_type,
-                ascending,
-                objective.clone(),
-                range,
-            )
-            .map(|r| r.params)
+        .map(|i| {
+            let r = refit_shape(
+                &without(profile.observed, i),
+                &without(profile.x, i),
+                fit,
+                profile.shape_type,
+                profile.ascending,
+                profile.objective.clone(),
+            )?;
+            if !r.converged {
+                return Err("a refit did not converge".to_string());
+            }
+            let mut v = r.params;
+            v.extend([r.levels.0, r.levels.1]);
+            Ok(v)
         })
         .collect::<Result<Vec<Vec<f64>>, String>>()?;
 
-    // Compute empirical mean of parameter estimates
-    let mut param_means = vec![0.0; n_params];
-    for params in &jackknife_params {
-        for (i, &p) in params.iter().enumerate() {
-            param_means[i] += p;
-        }
-    }
-    for mean in &mut param_means {
-        *mean /= n_obs as f64;
-    }
-
-    // Compute empirical covariance matrix
-    let mut cov_matrix = vec![vec![0.0; n_params]; n_params];
-    for params in &jackknife_params {
-        for i in 0..n_params {
-            for j in 0..n_params {
-                let dev_i = params[i] - param_means[i];
-                let dev_j = params[j] - param_means[j];
-                cov_matrix[i][j] += dev_i * dev_j;
-            }
-        }
-    }
-
-    // Scale by (n-1) / n for jackknife
-    let scale_factor = (n_obs - 1) as f64 / n_obs as f64;
-    for i in 0..n_params {
-        for j in 0..n_params {
-            cov_matrix[i][j] *= scale_factor;
-        }
-    }
-
-    // Extract standard errors from diagonal
-    let std_errors: Vec<f64> = (0..n_params)
-        .map(|i| cov_matrix[i][i].abs().sqrt())
+    let m = fit.params.len() + 2;
+    let mean: Vec<f64> = (0..m)
+        .map(|k| refits.iter().map(|v| v[k]).sum::<f64>() / n as f64)
         .collect();
-
-    // Compute correlations
-    let correlations = compute_parameter_correlations(&cov_matrix, &std_errors);
-
-    Ok(crate::uncertainty::UncertaintyResult {
-        std_errors,
-        cov_matrix,
-        correlations,
-    })
-}
-
-/// Compute parameter correlations from covariance matrix and standard errors
-fn compute_parameter_correlations(cov_matrix: &[Vec<f64>], std_errors: &[f64]) -> Vec<Vec<f64>> {
-    let n = std_errors.len();
-    let mut correlations = vec![vec![0.0; n]; n];
-
-    for i in 0..n {
-        for j in 0..n {
-            if std_errors[i] > 0.0 && std_errors[j] > 0.0 {
-                correlations[i][j] = cov_matrix[i][j] / (std_errors[i] * std_errors[j]);
-            } else {
-                correlations[i][j] = 0.0;
+    let scale = (n - 1) as f64 / n as f64;
+    let mut covariance = vec![vec![0.0; m]; m];
+    for v in &refits {
+        for i in 0..m {
+            for k in 0..m {
+                covariance[i][k] += scale * (v[i] - mean[i]) * (v[k] - mean[k]);
             }
         }
     }
-
-    correlations
+    if profile.shape_type == "exponential" {
+        // the surface value is not estimated
+        for k in 0..m {
+            covariance[0][k] = f64::NAN;
+            covariance[k][0] = f64::NAN;
+        }
+    }
+    Ok(UncertaintyResult::new(covariance, fit.params.len()))
 }
 
 #[cfg(test)]
@@ -1063,189 +856,6 @@ mod tests {
     }
 
     #[test]
-    fn test_optim_result_creation() {
-        let result = OptimResult {
-            params: vec![100.0, 20.0],
-            final_cost: 0.5,
-            iterations: 42,
-            converged: true,
-            method: "Test".to_string(),
-            lower_bounds: None,
-            upper_bounds: None,
-            std_errors: None,
-            cov_matrix: None,
-            correlations: None,
-            uncertainty_method: None,
-        };
-        assert_eq!(result.params.len(), 2);
-        assert!(result.converged);
-    }
-
-    #[test]
-    fn test_grid_search_simple_rmse() {
-        // Create synthetic data: uniform level 0.5
-        let x: Vec<f64> = (1..=200).map(|i| i as f64).collect();
-        let observed = vec![0.5; 200];
-        let param_ranges = vec![vec![0.0, 0.5, 1.0]];
-        let objective = create_objective("rmse").unwrap();
-
-        let result = optimize_grid_search(
-            &observed,
-            &x,
-            &param_ranges,
-            "uniform",
-            true,
-            objective,
-            value_range(&observed),
-        );
-
-        assert!(result.is_ok());
-        let result = result.unwrap();
-        assert!(result.final_cost < 0.01); // Should fit well
-    }
-
-    #[test]
-    fn test_grid_search_simple_sse() {
-        // Same test with SSE objective
-        let x: Vec<f64> = (1..=200).map(|i| i as f64).collect();
-        let observed = vec![0.5; 200];
-        let param_ranges = vec![vec![0.0, 0.5, 1.0]];
-        let objective = create_objective("sse").unwrap();
-
-        let result = optimize_grid_search(
-            &observed,
-            &x,
-            &param_ranges,
-            "uniform",
-            true,
-            objective,
-            value_range(&observed),
-        );
-
-        assert!(result.is_ok());
-    }
-
-    #[test]
-    #[ignore = "legacy Nelder-Mead does not converge to uniform level 0.6 from 0.3; pre-existing, never ran in staticlib-only crate; see plan 6 STATE 6.2.1"]
-    fn test_nelder_mead_simple_rmse() {
-        // Create synthetic data: uniform level 0.6
-        let x: Vec<f64> = (1..=200).map(|i| i as f64).collect();
-        let observed = vec![0.6; 200];
-        let initial_par = vec![0.3]; // Poor guess
-        let objective = create_objective("rmse").unwrap();
-
-        let result = optimize_nelder_mead(
-            &observed,
-            &x,
-            &initial_par,
-            "uniform",
-            true,
-            objective,
-            100,
-            1e-6,
-            value_range(&observed),
-        );
-
-        assert!(result.is_ok());
-        let result = result.unwrap();
-        // Should find level close to 0.6 (Nelder-Mead may not be exact)
-        assert!((result.params[0] - 0.6).abs() < 0.05);
-        assert!(result.final_cost < 0.1); // Should have low error
-    }
-
-    #[test]
-    fn uniform_fit_finds_the_mean() {
-        let fit = optimize_with_fallback(
-            &[10.0, 25.0, 30.0],
-            &[1.0, 2.0, 3.0],
-            &[0.5],
-            "uniform",
-            true,
-            create_objective("rmse").unwrap(),
-        )
-        .unwrap();
-        assert!(
-            (fit.params[0] - 1.75 / 3.0).abs() < 1e-6,
-            "{:?}",
-            fit.params
-        );
-    }
-
-    #[test]
-    fn grid_search_tries_every_value_and_accepts_repeats() {
-        let ranges = vec![vec![0.0, 0.0, 0.0, 12.0, 25.0], vec![50.0, 25.0, 0.5]];
-        let objective = create_objective("rmse").unwrap();
-        let r = optimize_grid_search(
-            &[0.0, 1.0],
-            &[5.0, 30.0],
-            &ranges,
-            "peak",
-            true,
-            objective,
-            (0.0, 1.0),
-        )
-        .unwrap();
-        assert_eq!(r.iterations, 15);
-    }
-
-    #[test]
-    fn bad_input_is_an_error_not_a_panic() {
-        let run = |obs: &[f64], init: &[f64]| {
-            let x: Vec<f64> = (1..=4).map(f64::from).collect();
-            let objective = create_objective("rmse").unwrap();
-            optimize_with_fallback(obs, &x, init, "minimax", true, objective)
-        };
-        assert!(run(&[1.0, 2.0, 3.0, 4.0], &[1.0, 2.0, 3.0]).is_err());
-        assert!(run(&[1.0, 2.0, 3.0], &[1.0, 1.0, 3.0, 1.0]).is_err());
-        assert!(run(&[1.0, f64::NAN, 3.0, 4.0], &[1.0, 1.0, 3.0, 1.0]).is_err());
-    }
-
-    #[test]
-    fn test_recommend_algorithm() {
-        // This test is deprecated - use test_recommend_algorithm_updated instead
-        // Keeping for backward compatibility but updating expectations
-
-        // 2 params, smooth objective -> L-BFGS (updated)
-        assert_eq!(recommend_algorithm(2, 100, "rmse"), AlgorithmType::LBFGS);
-
-        // 4 params, complex objective -> Particle Swarm (updated)
-        assert_eq!(
-            recommend_algorithm(4, 100, "huber"),
-            AlgorithmType::ParticleSwarm
-        );
-
-        // 4 params, smooth objective -> L-BFGS (updated)
-        assert_eq!(recommend_algorithm(4, 100, "rmse"), AlgorithmType::LBFGS);
-    }
-
-    #[test]
-    fn test_gradient_computation() {
-        // Test that gradients are being computed correctly
-        let x: Vec<f64> = vec![1.0, 50.0, 100.0, 150.0, 200.0];
-        let observed = vec![0.5, 0.5, 0.5, 0.5, 0.5];
-        let params = vec![0.6];
-        let objective = create_objective("rmse").unwrap();
-
-        // Use constructor which normalizes observed data
-        let cost_fn = ShapeCostFunction::new(
-            observed.clone(),
-            x.clone(),
-            "uniform".to_string(),
-            true,
-            objective,
-            value_range(&observed),
-        );
-
-        // Compute gradient
-        let grad = cost_fn.gradient(&params);
-        assert!(grad.is_ok());
-        let grad = grad.unwrap();
-        assert_eq!(grad.len(), 1);
-        // Gradient should be non-zero (parameter is slightly off from observed 0.5)
-        assert!(grad[0].abs() > 0.0);
-    }
-
-    #[test]
     fn test_recommend_algorithm_updated() {
         // Test new recommendation logic with all algorithms
         // 1D problem -> Nelder-Mead
@@ -1282,5 +892,69 @@ mod tests {
             recommend_algorithm(6, 100, "huber"),
             AlgorithmType::ParticleSwarm
         );
+    }
+
+    fn rmse_objective() -> Arc<dyn ObjectiveFunction> {
+        create_objective("rmse").unwrap()
+    }
+
+    #[test]
+    fn levels_match_a_regression_line_and_never_flip() {
+        let (lower, upper) = fit_levels(&[1.0, 2.0, 6.0], &[0.0, 0.5, 1.0]);
+        assert!((lower - 0.5).abs() < 1e-12 && (upper - 5.5).abs() < 1e-12);
+        assert_eq!(fit_levels(&[3.0, 2.0, 1.0], &[0.0, 0.5, 1.0]), (2.0, 2.0));
+    }
+
+    #[test]
+    fn exact_curves_are_recovered_from_a_poor_start() {
+        let x: Vec<f64> = (1..=200).map(f64::from).collect();
+        let cases: [(&str, &[f64], &[f64]); 5] = [
+            ("gradational", &[40.0, 120.0], &[100.0, 20.0]),
+            ("wetting_front", &[40.0, 120.0], &[180.0, 190.0]),
+            ("abrupt", &[90.0, 8.0], &[10.0, 1.0]),
+            ("peak", &[90.0, 25.0], &[10.0, 2.0]),
+            ("exponential", &[1.0, 0.02], &[1.0, 0.5]),
+        ];
+        for (shape, truth, start) in cases {
+            for ascending in [true, false] {
+                let s = eval_shape(shape, &x, truth, ascending).unwrap();
+                let y = curve(&s, (10.0, 40.0));
+                let fit = fit_shape(&y, &x, start, shape, ascending, rmse_objective()).unwrap();
+                assert!(fit.converged, "{shape}");
+                assert!((fit.levels.0 - 10.0).abs() < 0.01, "{shape} {fit:?}");
+                assert!((fit.levels.1 - 40.0).abs() < 0.01, "{shape} {fit:?}");
+                for (p, t) in fit.params.iter().zip(truth) {
+                    assert!((p / t - 1.0).abs() < 1e-3, "{shape} {:?}", fit.params);
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn uniform_is_the_mean() {
+        for ascending in [true, false] {
+            let fit = fit_shape(
+                &[10.0, 25.0, 30.0],
+                &[1.0, 2.0, 3.0],
+                &[0.5],
+                "uniform",
+                ascending,
+                rmse_objective(),
+            )
+            .unwrap();
+            assert!(fit.fitted.iter().all(|f| (f - 65.0 / 3.0).abs() < 1e-9));
+        }
+    }
+
+    #[test]
+    fn bad_input_is_an_error_not_a_panic() {
+        let run = |obs: &[f64], init: &[f64]| {
+            let x: Vec<f64> = (1..=4).map(f64::from).collect();
+            fit_shape(obs, &x, init, "minimax", true, rmse_objective())
+        };
+        assert!(run(&[1.0, 2.0, 3.0, 4.0], &[1.0, 2.0, 3.0]).is_err());
+        assert!(run(&[1.0, 2.0, 3.0], &[1.0, 1.0, 3.0, 1.0]).is_err());
+        assert!(run(&[1.0, f64::NAN, 3.0, 4.0], &[1.0, 1.0, 3.0, 1.0]).is_err());
+        assert!(run(&[2.0, 2.0, 2.0, 2.0], &[1.0, 1.0, 3.0, 1.0]).is_ok());
     }
 }

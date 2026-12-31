@@ -13,7 +13,8 @@
 #' - **spline**: Mass-preserving spline of [sm_mpspline()], extended with its last value.
 #'
 #' The step method returns `NA` where no horizon has a value; the deepest horizon
-#' extends to the end of `depth_range`.
+#' extends to the end of `depth_range`. A horizon without a bottom depth ends at the
+#' next horizon, or at the end of `depth_range` if it is the deepest.
 #' 
 #' Input can be data.frames, SoilProfileCollection objects (requires aqp), or CSV file paths.
 #' Output is a nested list structure: properties -> profile IDs -> numeric vectors.
@@ -102,6 +103,9 @@ sm_prepare <- function(data,
         warning("No valid data for profile ", id, " and property ", prop)
         return(rep(NA_real_, length(depths)))
       }
+      open <- is.na(h$bottom)
+      deepest <- max(depth_range[2], h$top[nrow(h)] + resolution)
+      h$bottom[open] <- c(h$top[-1], deepest)[open]
       fill(h$top, h$bottom, h[[prop]], depths, id, ...)
     })
     stats::setNames(prof_list, as.character(ids))
@@ -130,9 +134,6 @@ sm_prepare <- function(data,
 # Each horizon covers (top, bottom], and the first one also its top. The deepest
 # horizon extends down. Depths without a value (gaps, missing horizons) are NA.
 .fill_step <- function(top, bottom, value, depths, id, ...) {
-  # an open horizon ends at the next one, or never
-  open <- is.na(bottom)
-  bottom[open] <- c(top[-1], Inf)[open]
   out <- rep(NA_real_, length(depths))
   for (i in seq_along(top)) {
     out[depths > top[i] & depths <= bottom[i]] <- value[i]

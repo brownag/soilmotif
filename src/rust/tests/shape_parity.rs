@@ -1,5 +1,6 @@
 //! Parity of `shape_functions` against literals captured from the legacy
-//! (pre-core) implementation. Values must match to 1e-10; gradients are
+//! (pre-core) implementation, except descending uniform, which is now `1 - p`.
+//! Values must match to 1e-10; gradients are
 //! compared against the legacy forward finite differences (see `GRAD_TOL`).
 
 use soilmotif_r::shape_functions::*;

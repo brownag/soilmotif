@@ -24,7 +24,8 @@
 
 \item{bootstrap_result}{Optional bootstrap_result object for uncertainty visualization}
 
-\item{depths}{Numeric vector of depth values (default: original depths from x)}
+\item{depths}{Numeric vector of depths for the curve and band (default: original depths from x).
+Observed values are drawn at their own depths}
 
 \item{xlim}{Numeric vector of length 2 for x-axis limits (property values)}
 

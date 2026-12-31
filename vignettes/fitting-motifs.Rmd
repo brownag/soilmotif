@@ -64,10 +64,10 @@ You can fit individual motif types using `sm_optim()`. Each motif type has diffe
 
 ```{r individual_fits}
 # Fit different motif types with better-informed starting parameters
-# Initial params should be roughly within the data range [8, 42]
-sigmoid_fit <- sm_optim(clay_profile, c(30, 80), FUN = sm_shape_wetting_front)
-peak_fit <- sm_optim(clay_profile, c(25, 50), FUN = sm_shape_peak)
-gradational_fit <- sm_optim(clay_profile, c(15, 50), FUN = sm_shape_gradational)
+# Initial params are depths and widths in cm; the levels need no starting value
+sigmoid_fit <- sm_optim(clay_profile, c(10, 100), FUN = sm_shape_wetting_front)
+peak_fit <- sm_optim(clay_profile, c(150, 50), FUN = sm_shape_peak)
+gradational_fit <- sm_optim(clay_profile, c(10, 100), FUN = sm_shape_gradational)
 
 # Plot comparisons
 plot(clay_profile, depths, ylim = c(200, 1), type = "l", lwd = 2,
@@ -84,6 +84,9 @@ legend("bottomright",
 cat("Wetting Front (Sigmoid) params:", sigmoid_fit$params, "\n")
 cat("Peak params:", peak_fit$params, "\n")
 cat("Gradational params:", gradational_fit$params, "\n")
+
+# Fitted clay content above and below the gradational change
+gradational_fit$levels
 ```
 
 # Automated Model Selection
@@ -97,30 +100,28 @@ results <- sm_fit_motif_auto(clay_profile, criterion = "AIC")
 
 # Uncertainty Quantification via Bootstrap
 
-The `sm_optim_bootstrap()` function provides uncertainty estimates for fitted model parameter through bootstrap resampling. The method adapts based on data resolution:
+The `sm_optim_bootstrap()` function provides uncertainty estimates for fitted model parameters through bootstrap resampling. With `method = "auto"` it uses the parametric bootstrap up to `sieve_threshold` observations (10000 by default), and the sieve bootstrap above:
 
-- **Parametric Bootstrap**: For sparse data (observations <= threshold), residuals are resampled from a normal distribution
-- **Sieve Bootstrap**: For dense data (observations > threshold), residuals are modeled as an AR(1) process and non-parametrically resampled
+- **Parametric Bootstrap**: residuals are resampled independently
+- **Sieve Bootstrap**: residuals are modeled as an AR(1) process and its innovations are resampled
 
 ```{r bootstrap_basic, fig.width=8, fig.height=6}
 # Use parametric bootstrap for illustration
-# (Sieve bootstrap would be automatically selected for n=200)
-set.seed(42)
 boot_result <- sm_optim_bootstrap(  
   observed = clay_profile,
   depths = depths,
   initial_params = c(20, 60),  # Appropriate starting values for sigmoid
   shape_family = "sigmoid",
   ascending = TRUE,
-  optimizer = "lbfgs",
   n_bootstrap = 1000,  # Sufficient samples for stable CI estimates
-  method = "parametric"  # Explicit method for reproducibility
+  method = "parametric",
+  seed = 42
 )
 
 # Examine bootstrap results
 cat("Bootstrap samples generated:", boot_result$settings$n_bootstrap, "\n")
 cat("Successful fits:", boot_result$n_successful, "\n")
-cat("Bootstrap method:", boot_result$method_used, "\n\n")
+cat("Bootstrap method:", boot_result$settings$method_used, "\n\n")
 
 # Extract parameter estimates and confidence intervals
 param_samples <- boot_result$param_samples
@@ -169,29 +170,27 @@ true_shape <- sm_shape_sigmoid(depths_synthetic, c(40, 100))
 synthetic_obs <- 10 + true_shape * 35 + ar_noise  # 10-45 range with AR noise
 
 # Parametric bootstrap (faster, assumes independent residuals)
-set.seed(42)
 boot_param <- sm_optim_bootstrap(
   observed = synthetic_obs,
   depths = depths_synthetic,
   initial_params = c(40, 100),
   shape_family = "sigmoid",
   ascending = TRUE,
-  optimizer = "lbfgs",
   n_bootstrap = 500,
-  method = "parametric"
+  method = "parametric",
+  seed = 42
 )
 
 # Sieve bootstrap (accounts for AR(1) autocorrelation)
-set.seed(42)
 boot_sieve <- sm_optim_bootstrap(
   observed = synthetic_obs,
   depths = depths_synthetic,
   initial_params = c(40, 100),
   shape_family = "sigmoid",
   ascending = TRUE,
-  optimizer = "lbfgs",
   n_bootstrap = 500,
-  method = "sieve"
+  method = "sieve",
+  seed = 42
 )
 
 # Compare variability

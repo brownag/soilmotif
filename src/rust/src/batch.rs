@@ -5,7 +5,7 @@
 //! - `batch_optimize_sequential()` - sequential batch optimization
 //! - `BatchResultBuilder` for convenient struct creation from components
 
-use crate::optimizer::optimize_with_fallback;
+use crate::optimizer::{fit_shape, Levels, OptimResult};
 use std::sync::Arc;
 
 /// Aggregated batch optimization results
@@ -15,6 +15,7 @@ use std::sync::Arc;
 pub struct BatchResult {
     pub profile_ids: Vec<usize>,
     pub params: Vec<Option<Vec<f64>>>,
+    pub levels: Vec<Option<Levels>>,
     pub rmse_values: Vec<f64>,
     pub converged: Vec<bool>,
     pub errors: Vec<Option<String>>,
@@ -48,6 +49,7 @@ impl BatchResult {
 pub struct BatchResultBuilder {
     profile_ids: Vec<usize>,
     params: Vec<Option<Vec<f64>>>,
+    levels: Vec<Option<Levels>>,
     rmse_values: Vec<f64>,
     converged: Vec<bool>,
     errors: Vec<Option<String>>,
@@ -59,6 +61,7 @@ impl BatchResultBuilder {
         Self {
             profile_ids: Vec::new(),
             params: Vec::new(),
+            levels: Vec::new(),
             rmse_values: Vec::new(),
             converged: Vec::new(),
             errors: Vec::new(),
@@ -66,11 +69,12 @@ impl BatchResultBuilder {
         }
     }
 
-    pub fn add_success(mut self, profile_id: usize, params: Vec<f64>, rmse: f64) -> Self {
+    pub fn add_success(mut self, profile_id: usize, fit: OptimResult) -> Self {
         self.profile_ids.push(profile_id);
-        self.params.push(Some(params));
-        self.rmse_values.push(rmse);
-        self.converged.push(true);
+        self.params.push(Some(fit.params));
+        self.levels.push(Some(fit.levels));
+        self.rmse_values.push(fit.final_cost);
+        self.converged.push(fit.converged);
         self.errors.push(None);
         self
     }
@@ -78,6 +82,7 @@ impl BatchResultBuilder {
     pub fn add_failure(mut self, profile_id: usize, error: String) -> Self {
         self.profile_ids.push(profile_id);
         self.params.push(None);
+        self.levels.push(None);
         self.rmse_values.push(f64::NAN);
         self.converged.push(false);
         self.errors.push(Some(error));
@@ -94,6 +99,7 @@ impl BatchResultBuilder {
         BatchResult {
             profile_ids: self.profile_ids,
             params: self.params,
+            levels: self.levels,
             rmse_values: self.rmse_values,
             converged: self.converged,
             errors: self.errors,
@@ -144,7 +150,7 @@ pub fn batch_optimize_sequential(
 
     // Process each profile
     for (i, (profile, init_params)) in profiles.iter().zip(initial_params_list).enumerate() {
-        match optimize_with_fallback(
+        match fit_shape(
             profile,
             x,
             init_params,
@@ -153,7 +159,7 @@ pub fn batch_optimize_sequential(
             objective.clone(),
         ) {
             Ok(result) => {
-                builder = builder.add_success(i, result.params.clone(), result.final_cost);
+                builder = builder.add_success(i, result);
             }
             Err(e) => {
                 let error_msg = format!("Optimization failed: {}", e);
@@ -169,6 +175,36 @@ pub fn batch_optimize_sequential(
 mod tests {
     use super::*;
     use std::sync::Arc;
+
+    fn fit() -> OptimResult {
+        fit_shape(
+            &[1.0, 2.0, 3.0],
+            &[1.0, 2.0, 3.0],
+            &[1.0, 3.0],
+            "gradational",
+            true,
+            Arc::new(TestObjective),
+        )
+        .unwrap()
+    }
+
+    #[test]
+    fn a_flat_fit_is_not_reported_as_converged() {
+        let run = |up: bool| {
+            batch_optimize_sequential(
+                &[vec![1.0, 2.0, 3.0, 4.0]],
+                &[vec![1.0, 4.0]],
+                &[1.0, 2.0, 3.0, 4.0],
+                "gradational",
+                up,
+                Arc::new(TestObjective),
+                false,
+            )
+            .unwrap()
+        };
+        assert!(run(true).converged[0]);
+        assert!(!run(false).converged[0]);
+    }
 
     /// Simple test objective for testing batch processing logic
     struct TestObjective;
@@ -228,8 +264,8 @@ mod tests {
     #[test]
     fn test_batch_result_builder_success() {
         let builder = BatchResultBuilder::new()
-            .add_success(0, vec![10.0, 20.0], 0.5)
-            .add_success(1, vec![15.0, 25.0], 0.6)
+            .add_success(0, fit())
+            .add_success(1, fit())
             .method("Test Sequential");
 
         let result = builder.build();
@@ -241,9 +277,9 @@ mod tests {
     #[test]
     fn test_batch_result_builder_mixed() {
         let builder = BatchResultBuilder::new()
-            .add_success(0, vec![10.0], 0.5)
+            .add_success(0, fit())
             .add_failure(1, "Test error".to_string())
-            .add_success(2, vec![15.0], 0.6);
+            .add_success(2, fit());
 
         let result = builder.build();
         assert_eq!(result.profile_ids.len(), 3);
@@ -254,7 +290,7 @@ mod tests {
     #[test]
     fn test_batch_result_summary() {
         let result = BatchResultBuilder::new()
-            .add_success(0, vec![10.0], 0.5)
+            .add_success(0, fit())
             .add_failure(1, "Error".to_string())
             .build();
 

@@ -2,14 +2,13 @@
 % Please edit documentation in R/000-wrappers.R
 \name{bootstrap_engine_rust}
 \alias{bootstrap_engine_rust}
-\title{Parametric bootstrap engine.}
+\title{Bootstrap engine.}
 \usage{
 bootstrap_engine_rust(observed, depths, initial_params, config)
 }
 \description{
-\code{config} is a named list: shape_type, objective_name, optimizer_name,
-n_bootstrap, seed (negative = random), fallback, method
-("parametric", "sieve" or "block"), max_retries, parallel,
-ascending (optional, default false).
+\code{config} is a named list: shape_type, objective_name, n_bootstrap, seed
+(negative = random), fallback, method ("parametric", "sieve" or "block"),
+parallel, ascending (optional, default false).
 }
 \keyword{internal}

@@ -16,7 +16,8 @@ test_that("sm_optim works with all motif types", {
     
     # Basic checks - result is now a list with $fitted and $params
     expect_equal(length(result$fitted), 200)
-    expect_true(all(result$fitted >= min(x) & result$fitted <= max(x)))
+    expect_true(all(is.finite(result$fitted)))
+    expect_lte(sm_optim_rmse(result$fitted, x), sm_optim_rmse(mean(x), x) + 1e-6)
     expect_true(!is.null(result$params))
   }
 })
@@ -62,10 +63,11 @@ test_that("Rust fits the shape and direction it was given", {
       fit <- sm_optim(obs, shapes[[nm]][[3]], FUN = f, ascending = up, use_rust = TRUE)
       expect_equal(fit$shape_family, nm)
       in_r <- sm_optim(obs, shapes[[nm]][[3]], FUN = f, ascending = up)
-      if (nm != "minimax") {  # its scaled range is too narrow to fit any data
-        expect_lt(sm_optim_rmse(fit$fitted, obs), if (nm == "uniform") 1.01 else 0.5)
+      expect_lt(sm_optim_rmse(fit$fitted, obs), if (nm == "uniform") 1.01 else 0.01)
+      for (z in list(fit, in_r)) {
+        expect_equal(z$fitted, sm_motif(obs, z$params, FUN = f, ascending = up, depths = 1:200,
+                                        levels = z$levels))
       }
-      expect_equal(fit$fitted, sm_motif(obs, fit$params, FUN = f, ascending = up, depths = 1:200))
       expect_lt(abs(sm_optim_rmse(fit$fitted, obs) - sm_optim_rmse(in_r$fitted, obs)), 0.1)
     }
   }
@@ -116,4 +118,82 @@ test_that("a Rust fit without a finite curve falls back to R", {
   fit <- suppressWarnings(sm_optim(obs, c(100, 20), FUN = sm_shape_peak,
                                    ascending = FALSE, use_rust = TRUE))
   expect_true(all(is.finite(fit$fitted)))
+})
+
+test_that("the levels are fitted, also outside the observed range", {
+  set.seed(11)
+  for (rust in c(TRUE, FALSE)) {
+    # the noise reaches beyond the true levels
+    obs <- 10 + 30 * sm_shape_sigmoid(1:200, c(75, 140)) + rnorm(200, 0, 3)
+    fit <- sm_optim(obs, c(60, 150), use_rust = rust)
+    expect_equal(unname(fit$levels), c(10, 40), tolerance = 0.05)
+    expect_lt(max(abs(fit$params - c(75, 140))), 8)
+    expect_equal(mean(fit$fitted - obs), 0, tolerance = 1e-6)
+    # the profile ends before the upper level is reached
+    short <- 10 + 30 * sm_shape_sigmoid(1:90, c(40, 120))
+    fit <- sm_optim(short, c(30, 100), use_rust = rust)
+    expect_equal(fit$params, c(40, 120), tolerance = 0.02)
+    expect_equal(unname(fit$levels), c(10, 40), tolerance = 0.02)
+  }
+})
+
+test_that("data against the direction give a flat curve, a warning and no convergence", {
+  obs <- 5 + 30 * sm_shape_sigmoid(1:100, c(20, 60))
+  for (rust in c(TRUE, FALSE)) {
+    expect_warning(fit <- sm_optim(obs, c(20, 60), ascending = FALSE, use_rust = rust), "ascending")
+    expect_false(fit$converged)
+    expect_equal(fit$fitted, rep(mean(obs), 100))
+    expect_no_warning(sm_optim(rep(4, 50), c(20, 60), use_rust = rust))
+  }
+  expect_warning(b <- sm_optim_bootstrap(obs, 1:100, c(20, 60), "sigmoid", n_bootstrap = 5,
+                                         ascending = FALSE), "flat")
+  expect_equal(b$n_successful, 0)
+  expect_false(b$original_fit$converged)
+})
+
+test_that("a custom objective also sets the levels", {
+  obs <- 10 + 30 * sm_shape_sigmoid(1:200, c(40, 120))
+  obs[c(5, 190)] <- c(80, -40)  # outliers move least squares, not absolute error
+  mae <- function(x, y) mean(abs(x - y))
+  fit <- sm_optim(obs, c(30, 140), OPTFUN = mae)
+  expect_equal(unname(fit$levels), c(10, 40), tolerance = 0.01)
+  batch <- sm_batch_optimize_profiles(list(obs), list(c(30, 140)), objective_type = "mae")
+  expect_equal(sm_batch_get(batch, "levels")[[1]], c(10, 40), tolerance = 0.01)
+  expect_equal(batch$params[[1]], c(40, 120), tolerance = 0.01)
+})
+
+test_that("anchored fits keep the observed limits", {
+  obs <- 10 + 30 * sm_shape_sigmoid(1:200, c(40, 120))
+  fit <- sm_optim(obs, c(30, 140), scale_method = "anchored")
+  expect_equal(unname(fit$levels), range(obs))
+  expect_equal(fit$n_fitted, 2)
+})
+
+test_that("a batch reports a flat fit and starts in the right direction", {
+  up <- seq(10, 40, length.out = 200)
+  for (nm in c("gradational", "wetting_front")) {
+    batch <- sm_batch_optimize_profiles(list(up, rev(up)), shape_type = nm)
+    expect_equal(batch$converged, c(TRUE, FALSE))
+    expect_lt(batch$rmse_values[1], 2)
+    expect_output(print(batch), "Not converged or flat: 2")
+  }
+})
+
+test_that("a poor start does not end in a local optimum", {
+  step <- rep(c(0, 2, 0, 15), c(130, 23, 3, 44))
+  for (rust in c(TRUE, FALSE)) {
+    fit <- sm_optim(step, c(40, 60), use_rust = rust)
+    expect_true(all(abs(fit$params - 156) < 2))
+    expect_equal(unname(fit$levels[2]), 15, tolerance = 0.01)
+  }
+  start <- list(gradational = c(100, 20), wetting_front = c(180, 190), abrupt = c(10, 1),
+                peak = c(10, 2), exponential = c(1, 0.5), minimax = c(150, 5, 20, 5))
+  for (nm in names(start)) {
+    f <- shapes[[nm]][[1]]
+    obs <- 10 + 30 * f(1:200, shapes[[nm]][[2]])
+    for (rust in c(TRUE, FALSE)) {
+      fit <- sm_optim(obs, start[[nm]], FUN = f, use_rust = rust)
+      expect_lt(sm_optim_rmse(fit$fitted, obs), 0.02 * diff(range(obs)))
+    }
+  }
 })

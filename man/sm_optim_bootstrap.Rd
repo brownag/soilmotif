@@ -19,7 +19,7 @@ sm_optim_bootstrap(
   strict = FALSE,
   max_retries = 3L,
   parallel = TRUE,
-  ascending = FALSE
+  ascending = TRUE
 )
 }
 \arguments{
@@ -58,11 +58,12 @@ If TRUE and method="auto", an AR(1) failure is an error instead of a fallback (d
 \item{parallel}{Logical whether to use parallel processing (default: TRUE)}
 
 \item{ascending}{Logical indicating whether the modeled profile increases with depth
-(default: FALSE, unlike the shape functions and \code{sm_optim()})}
+(default: TRUE, as for the shape functions)}
 }
 \value{
 A list with class "bootstrap_result" containing:
 \item{param_samples}{Matrix of parameter samples (n_successful x n_params)}
+\item{level_samples}{Matrix with the lower and upper level of each sample}
 \item{rmse_samples}{Vector of RMSE values for each bootstrap sample}
 \item{r2_samples}{Vector of R-squared values for each bootstrap sample}
 \item{aic_samples}{Vector of AIC values for each bootstrap sample}
@@ -74,7 +75,7 @@ A list with class "bootstrap_result" containing:
 \item{ar1_sigma2}{AR(1) innovation variance sigma^2 (if sieve method used), or NA.
 Represents the variance of innovations: sigma^2 = gamma_0(1 - phi^2)}
 \item{summary}{List with summary statistics (means, sds, cis)}
-\item{original_fit}{Fit to the original data: params, rmse, r2, aic and converged}
+\item{original_fit}{Fit to the original data: params, levels, rmse, r2, aic and converged}
 \item{observed, depths}{The input data}
 \item{settings}{List with function call settings}
 }
@@ -87,6 +88,10 @@ adapts based on data resolution: parametric bootstrap for sparse data
 (n > sieve_threshold).
 }
 \details{
+Each sample is the fitted curve plus resampled residuals, fitted again. The residuals are
+centered and scaled by \code{sqrt(n / (n - p))}, with \code{p} the number of fitted quantities. Refits that do
+not converge count as failed. If the fit to the original data fails or is flat (see \code{\link[=sm_optim]{sm_optim()}}),
+there are no samples, with a warning.
 \subsection{Bootstrap Methods}{
 
 \strong{Parametric Bootstrap}: Resamples residuals independently from the fitted model.

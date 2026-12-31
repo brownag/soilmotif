@@ -39,7 +39,7 @@ NULL
 
 #' Optimize multiple profiles in batch.
 #'
-#' Returns a list: profile_ids, params, rmse_values, converged, errors,
+#' Returns a list: profile_ids, params, levels, rmse_values, converged, errors,
 #' method, summary, failed_count.
 #'
 #' @keywords internal
@@ -47,12 +47,11 @@ NULL
   .Call(savvy_batch_optimize_profiles_rust__impl, `profiles_list`, `params_list`, `x`, `shape_type`, `ascending`, `objective_type`)
 }
 
-#' Parametric bootstrap engine.
+#' Bootstrap engine.
 #'
-#' `config` is a named list: shape_type, objective_name, optimizer_name,
-#' n_bootstrap, seed (negative = random), fallback, method
-#' ("parametric", "sieve" or "block"), max_retries, parallel,
-#' ascending (optional, default false).
+#' `config` is a named list: shape_type, objective_name, n_bootstrap, seed
+#' (negative = random), fallback, method ("parametric", "sieve" or "block"),
+#' parallel, ascending (optional, default false).
 #'
 #' @keywords internal
 `bootstrap_engine_rust` <- function(`observed`, `depths`, `initial_params`, `config`) {
@@ -190,20 +189,6 @@ NULL
 #' @keywords internal
 `objective_weighted_rmse_rust` <- function(`observed`, `predicted`, `depths`, `target_depth`, `weight_factor`) {
   .Call(savvy_objective_weighted_rmse_rust__impl, `observed`, `predicted`, `depths`, `target_depth`, `weight_factor`)
-}
-
-#' Optimize a single profile (legacy interface).
-#'
-#' @keywords internal
-`optimize_profile_rust` <- function(`observed`, `x`, `initial_params`, `shape_type`, `ascending`) {
-  .Call(savvy_optimize_profile_rust__impl, `observed`, `x`, `initial_params`, `shape_type`, `ascending`)
-}
-
-#' Optimize a single profile with flexible objective selection.
-#'
-#' @keywords internal
-`optimize_profile_rust_flexible` <- function(`observed`, `x`, `initial_params`, `shape_type`, `ascending`, `objective_type`, `algorithm`) {
-  .Call(savvy_optimize_profile_rust_flexible__impl, `observed`, `x`, `initial_params`, `shape_type`, `ascending`, `objective_type`, `algorithm`)
 }
 
 #' Optimize with uncertainty quantification.

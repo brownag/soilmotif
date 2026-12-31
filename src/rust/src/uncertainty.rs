@@ -1,3 +1,4 @@
+use crate::optimizer::{create_objective, fit_shape, n_fitted, refit_shape, Levels, OptimResult};
 use rand::prelude::*;
 use rand_pcg::Pcg64;
 use rayon::prelude::*;
@@ -9,22 +10,42 @@ use rayon::prelude::*;
 /// Result from uncertainty quantification computation
 #[derive(Debug, Clone)]
 pub struct UncertaintyResult {
-    pub std_errors: Vec<f64>,        // Parameter standard errors
-    pub cov_matrix: Vec<Vec<f64>>,   // Full covariance matrix
-    pub correlations: Vec<Vec<f64>>, // Parameter correlations
+    pub std_errors: Vec<f64>, // Parameter standard errors, NaN if not estimated
+    pub level_errors: Vec<f64>, // Standard errors of the lower and upper level
+    pub cov_matrix: Vec<Vec<f64>>, // Covariance of the parameters
+    pub correlations: Vec<Vec<f64>>, // Correlations of the parameters
+}
+
+impl UncertaintyResult {
+    /// From the covariance of the parameters followed by the two levels
+    pub fn new(covariance: Vec<Vec<f64>>, n_params: usize) -> Self {
+        let errors: Vec<f64> = (0..covariance.len())
+            .map(|i| covariance[i][i].sqrt())
+            .collect();
+        let cov_matrix: Vec<Vec<f64>> = covariance[..n_params]
+            .iter()
+            .map(|row| row[..n_params].to_vec())
+            .collect();
+        UncertaintyResult {
+            correlations: compute_correlations(&cov_matrix, &errors[..n_params]),
+            std_errors: errors[..n_params].to_vec(),
+            level_errors: errors[n_params..].to_vec(),
+            cov_matrix,
+        }
+    }
 }
 
 // ============================================================================
 // Uncertainty Computation Functions
 // ============================================================================
 
-/// Parameter covariance `scale * curvature^-1`, with standard errors and correlations
+/// Parameter covariance `scale * curvature^-1`
 ///
 /// Fails if the matrix is singular or a variance is negative (not a minimum).
 pub fn covariance_from_curvature(
     curvature: &[Vec<f64>],
     scale: f64,
-) -> Result<UncertaintyResult, String> {
+) -> Result<Vec<Vec<f64>>, String> {
     let n_params = curvature.len();
 
     if n_params == 0 {
@@ -44,17 +65,7 @@ pub fn covariance_from_curvature(
         return Err("Curvature matrix is not positive definite".to_string());
     }
 
-    // Extract standard errors from diagonal
-    let std_errors: Vec<f64> = (0..n_params).map(|i| covariance[i][i].sqrt()).collect();
-
-    // Compute correlations from covariance
-    let correlations = compute_correlations(&covariance, &std_errors);
-
-    Ok(UncertaintyResult {
-        std_errors,
-        cov_matrix: covariance,
-        correlations,
-    })
+    Ok(covariance)
 }
 
 /// Invert a matrix using Gaussian elimination with partial pivoting
@@ -144,26 +155,40 @@ fn compute_correlations(cov_matrix: &[Vec<f64>], std_errors: &[f64]) -> Vec<Vec<
     correlations
 }
 
-// BootstrapEngineResult struct for internal use
+/// How the residuals of the fit are resampled
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum Resampling {
+    /// Independently
+    Parametric,
+    /// Innovations of an AR(1) model; `fallback` to `Parametric` if it fails
+    Sieve { fallback: bool },
+    /// Contiguous blocks of `size` residuals, by default `ceil(sqrt(n))`
+    Block { size: Option<usize> },
+}
+
 #[derive(Debug, Clone)]
 pub struct BootstrapEngineResult {
-    pub fitted_params: Vec<f64>, // fit to the original data; empty if that fit failed
-    pub success_rate: f64,
-    pub parameter_samples: Vec<Vec<f64>>,
-    pub rmse_samples: Vec<f64>,
-    pub r2_samples: Vec<f64>,
-    pub aic_samples: Vec<f64>,
-    pub failed_indices: Vec<i32>,
+    pub fit: Option<OptimResult>, // fit to the original data
+    pub samples: Vec<BootstrapSample>,
+    pub failed_indices: Vec<i32>, // 0-based
     pub message: String,
-    pub ar1_coef: f64,   // NAN if not available (parametric or AR fitting failure)
-    pub ar1_sigma2: f64, // NAN if not available (parametric or AR fitting failure)
+    pub ar1_coef: f64,   // NAN unless an AR(1) model was used
+    pub ar1_sigma2: f64, // NAN unless an AR(1) model was used
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct BootstrapSample {
+    pub params: Vec<f64>,
+    pub levels: Levels,
+    pub rmse: f64,
+    pub r2: f64,
+    pub aic: f64,
 }
 
 #[derive(Debug, Clone)]
 struct AR1Model {
-    phi: f64,           // AR(1) coefficient
-    sigma2: f64,        // Variance of innovations
-    mean_residual: f64, // Mean of residuals
+    phi: f64,    // AR(1) coefficient
+    sigma2: f64, // Variance of innovations
 }
 
 /// Fit AR(1) model to residuals using Yule-Walker equations
@@ -206,155 +231,69 @@ fn fit_ar1_model(residuals: &[f64]) -> Option<AR1Model> {
         return None;
     }
 
-    Some(AR1Model {
-        phi,
-        sigma2,
-        mean_residual: mean,
-    })
+    Some(AR1Model { phi, sigma2 })
 }
 
-/// Resample innovations from AR(1) process
-fn resample_ar1_innovations(
-    ar1_model: &AR1Model,
-    n_obs: usize,
-    residuals: &[f64],
-    rng: &mut impl Rng,
-) -> Vec<f64> {
-    // Estimate innovations from fitted AR(1) model
-    let centered: Vec<f64> = residuals
-        .iter()
-        .map(|r| r - ar1_model.mean_residual)
-        .collect();
-
-    let mut extracted_innovations = Vec::with_capacity(n_obs);
-
-    // First innovation
-    if !centered.is_empty() {
-        extracted_innovations.push(centered[0]);
+/// Residuals of an AR(1) process with resampled innovations
+fn resample_ar1(residuals: &[f64], phi: f64, rng: &mut impl Rng) -> Vec<f64> {
+    let innovations: Vec<f64> = residuals.windows(2).map(|w| w[1] - phi * w[0]).collect();
+    // let the process forget its start at zero
+    let burn_in = 100;
+    let mut value = 0.0;
+    let mut out = Vec::with_capacity(residuals.len() + burn_in);
+    for _ in 0..residuals.len() + burn_in {
+        value = phi * value + innovations.choose(rng).unwrap_or(&0.0);
+        out.push(value);
     }
+    out.split_off(burn_in)
+}
 
-    // Subsequent innovations using residual from AR model
-    for i in 1..n_obs.min(centered.len()) {
-        let predicted = ar1_model.phi * centered[i - 1];
-        let residual = centered[i] - predicted;
-        extracted_innovations.push(residual);
+/// Contiguous blocks of residuals, drawn with replacement
+fn resample_blocks(residuals: &[f64], block_size: usize, rng: &mut impl Rng) -> Vec<f64> {
+    let blocks: Vec<&[f64]> = residuals.chunks(block_size).collect();
+    let mut out = Vec::with_capacity(residuals.len() + block_size);
+    while out.len() < residuals.len() {
+        out.extend_from_slice(blocks[rng.random_range(0..blocks.len())]);
     }
-
-    // CRITICAL FIX: Resample innovations with replacement
-    // This ensures each bootstrap iteration gets different innovations
-    let mut resampled_innovations = Vec::with_capacity(n_obs);
-    for _ in 0..n_obs {
-        resampled_innovations.push(*extracted_innovations.choose(rng).unwrap_or(&0.0));
-    }
-
-    resampled_innovations
+    out.truncate(residuals.len());
+    out
 }
 
-/// Reconstruct synthetic residuals from resampled innovations
-fn reconstruct_residuals_from_innovations(ar1_model: &AR1Model, innovations: &[f64]) -> Vec<f64> {
-    let mut residuals = Vec::with_capacity(innovations.len());
-    let mut centered = 0.0;
-
-    for &eps in innovations {
-        centered = ar1_model.phi * centered + eps;
-        residuals.push(centered + ar1_model.mean_residual);
-    }
-
-    residuals
-}
-
-/// Map `[0, 1]` shape output onto `range`.
-fn scale_to_range(fitted_normalized: &[f64], (lo, hi): (f64, f64)) -> Vec<f64> {
-    fitted_normalized
-        .iter()
-        .map(|&f| lo + f * (hi - lo))
-        .collect()
-}
-
-/// Derive a deterministic per-iteration PRNG from an optional base seed.
-fn iteration_rng(seed: Option<u64>, iter: usize) -> Pcg64 {
-    let local_seed = seed.map(|s| s + iter as u64).unwrap_or_else(rand::random);
-    Pcg64::seed_from_u64(local_seed)
-}
-
-/// Collect successful bootstrap samples and 0-based failed iteration indices.
-fn collect_bootstrap_results(
-    bootstrap_results: Vec<Option<BootstrapSample>>,
-    result: &mut BootstrapEngineResult,
-) {
-    let n_bootstrap = bootstrap_results.len();
-
-    for (i, sample_opt) in bootstrap_results.into_iter().enumerate() {
-        match sample_opt {
-            Some(sample) => {
-                result.parameter_samples.push(sample.params);
-                result.rmse_samples.push(sample.rmse);
-                result.r2_samples.push(sample.r2);
-                result.aic_samples.push(sample.aic);
-            }
-            None => {
-                result.failed_indices.push(i as i32);
-            }
-        }
-    }
-
-    result.success_rate = if n_bootstrap > 0 {
-        (result.parameter_samples.len() as f64) / (n_bootstrap as f64)
-    } else {
-        0.0
-    };
-}
-
-/// Sieve bootstrap using an AR(1) residual model with innovation resampling.
+/// Refit the curve plus resampled residuals `n_bootstrap` times
 ///
-/// Note: `optimizer`, `fallback_strategy` (aside from `use_fallback` on AR(1)
-/// fit failure), and `max_retries` are retained for R FFI compatibility while
-/// bootstrap optimization delegates to `optimizer::optimize_on_scale`.
+/// Residuals are centered and scaled by `sqrt(n / (n - p))`, so that the
+/// samples vary around the fit as much as the data do. A refit that does not
+/// converge counts as failed.
 #[allow(clippy::too_many_arguments)]
-pub fn sieve_bootstrap(
+pub fn bootstrap(
     observed: &[f64],
     depths: &[f64],
     initial_params: &[f64],
     shape_family: &str,
     ascending: bool,
     objective: &str,
-    optimizer: &str,
+    resampling: Resampling,
     n_bootstrap: usize,
     seed: Option<u64>,
-    fallback_strategy: &str,
-    max_retries: usize,
     parallel: bool,
-    use_fallback: bool, // Whether to fall back to parametric on AR fit failure
 ) -> Result<BootstrapEngineResult, String> {
-    // Initialize result struct
+    let objective = create_objective(objective)?;
     let mut result = BootstrapEngineResult {
-        fitted_params: Vec::new(),
-        success_rate: 0.0,
-        parameter_samples: Vec::new(),
-        rmse_samples: Vec::new(),
-        r2_samples: Vec::new(),
-        aic_samples: Vec::new(),
+        fit: None,
+        samples: Vec::new(),
         failed_indices: Vec::new(),
         message: String::new(),
         ar1_coef: f64::NAN,
         ar1_sigma2: f64::NAN,
     };
 
-    // The scale of the original data, kept for every refit
-    let range = crate::optimizer::value_range(observed);
-
-    // Step 1: Initial optimization on original data
-    let initial_fit = match perform_initial_optimization(
+    let fit = match fit_shape(
         observed,
         depths,
         initial_params,
         shape_family,
         ascending,
-        objective,
-        optimizer,
-        fallback_strategy,
-        max_retries,
-        range,
+        objective.clone(),
     ) {
         Ok(fit) => fit,
         Err(e) => {
@@ -362,542 +301,113 @@ pub fn sieve_bootstrap(
             return Ok(result);
         }
     };
-    result.fitted_params = initial_fit.params.clone();
+    result.fit = Some(fit.clone());
+    if !fit.converged {
+        result.message = if fit.levels.0 == fit.levels.1 {
+            format!(
+                "The fit is flat: the data do not follow the shape with ascending = {ascending}"
+            )
+        } else {
+            "The fit to the original data did not converge".to_string()
+        };
+        return Ok(result);
+    }
 
-    // Compute fitted values (shape output in [0, 1])
-    let fitted_normalized = match crate::shape_functions::eval_shape(
-        shape_family,
-        depths,
-        &initial_fit.params,
-        ascending,
-    ) {
-        Ok(f) => f,
-        Err(e) => {
-            result.message = format!("Failed to compute fitted values: {}", e);
-            return Ok(result);
-        }
-    };
-
-    // Scale fitted to data range for proper residual computation
-    let fitted = scale_to_range(&fitted_normalized, range);
-
-    // Compute residuals in proper data scale
-    let residuals: Vec<f64> = observed
+    let n = observed.len();
+    let n_estimated = n_fitted(shape_family, fit.params.len());
+    let raw: Vec<f64> = observed
         .iter()
-        .zip(fitted.iter())
+        .zip(&fit.fitted)
         .map(|(o, f)| o - f)
         .collect();
+    let mean = raw.iter().sum::<f64>() / n as f64;
 
-    // Step 2: Fit AR(1) model
-    let ar1_model = match fit_ar1_model(&residuals) {
-        Some(model) => {
-            result.ar1_coef = model.phi;
-            result.ar1_sigma2 = model.sigma2;
-            model
-        }
-        None => {
-            // AR fitting failed
-            if use_fallback {
-                // Fall back to parametric bootstrap
-                return parametric_bootstrap(
-                    observed,
-                    depths,
-                    initial_params,
-                    shape_family,
-                    ascending,
-                    objective,
-                    optimizer,
-                    n_bootstrap,
-                    seed,
-                    fallback_strategy,
-                    max_retries,
-                    parallel,
-                );
-            } else {
-                // Error on AR fit failure
+    let mut resampling = resampling;
+    if let Resampling::Sieve { fallback } = resampling {
+        match fit_ar1_model(&raw) {
+            Some(model) => {
+                result.ar1_coef = model.phi;
+                result.ar1_sigma2 = model.sigma2;
+            }
+            None if fallback => resampling = Resampling::Parametric,
+            None => {
                 result.message =
                     "Sieve bootstrap: AR(1) model fitting failed and fallback disabled".to_string();
                 return Ok(result);
             }
         }
+    }
+    let inflate = if n > n_estimated {
+        (n as f64 / (n - n_estimated) as f64).sqrt()
+    } else {
+        1.0
     };
+    let residuals: Vec<f64> = raw.iter().map(|r| (r - mean) * inflate).collect();
+    let phi = result.ar1_coef;
 
-    // Step 3: Sieve bootstrap resampling
-    let run_iter = |i: usize| {
-        let mut local_rng = iteration_rng(seed, i);
-        let innovations =
-            resample_ar1_innovations(&ar1_model, residuals.len(), &residuals, &mut local_rng);
-        let synthetic_residuals = reconstruct_residuals_from_innovations(&ar1_model, &innovations);
-        let synthetic_observed: Vec<f64> = fitted
-            .iter()
-            .zip(synthetic_residuals.iter())
-            .map(|(f, r)| f + r)
-            .collect();
-
-        // Re-optimize using optimized params from initial fit as anchors
-        perform_initial_optimization(
-            &synthetic_observed,
+    let run_iter = |i: usize| -> Option<BootstrapSample> {
+        let mut rng =
+            Pcg64::seed_from_u64(seed.map_or_else(rand::random, |s| s.wrapping_add(i as u64)));
+        let noise = match resampling {
+            Resampling::Parametric => (0..n)
+                .map(|_| *residuals.choose(&mut rng).unwrap_or(&0.0))
+                .collect(),
+            Resampling::Sieve { .. } => resample_ar1(&residuals, phi, &mut rng),
+            Resampling::Block { size } => {
+                let size = size.unwrap_or_else(|| (n as f64).sqrt().ceil() as usize);
+                resample_blocks(&residuals, size.max(1), &mut rng)
+            }
+        };
+        let synthetic: Vec<f64> = fit.fitted.iter().zip(noise).map(|(f, r)| f + r).collect();
+        let refit = refit_shape(
+            &synthetic,
             depths,
-            &initial_fit.params,
+            &fit,
             shape_family,
             ascending,
-            objective,
-            optimizer,
-            fallback_strategy,
-            max_retries,
-            range,
+            objective.clone(),
         )
         .ok()
-        .map(|res| BootstrapSample {
-            params: res.params,
-            rmse: res.rmse,
-            r2: res.r2,
-            aic: res.aic,
+        .filter(|r| r.converged)?;
+        let rmse = crate::objective::rmse(&synthetic, &refit.fitted);
+        Some(BootstrapSample {
+            rmse,
+            r2: crate::objective::r_squared(&synthetic, &refit.fitted),
+            aic: compute_aic(rmse, n, n_estimated),
+            params: refit.params,
+            levels: refit.levels,
         })
     };
-
-    let bootstrap_results: Vec<Option<BootstrapSample>> = if parallel {
+    let refits: Vec<Option<BootstrapSample>> = if parallel {
         (0..n_bootstrap).into_par_iter().map(run_iter).collect()
     } else {
         (0..n_bootstrap).map(run_iter).collect()
     };
-
-    // Step 4: Collect results
-    collect_bootstrap_results(bootstrap_results, &mut result);
-    result.message = format!(
-        "Sieve bootstrap completed: {} successful, {} failed (AR1 phi = {:.4}, sigma2 = {:.6})",
-        result.parameter_samples.len(),
-        result.failed_indices.len(),
-        if result.ar1_coef.is_nan() {
-            0.0
-        } else {
-            result.ar1_coef
-        },
-        if result.ar1_sigma2.is_nan() {
-            0.0
-        } else {
-            result.ar1_sigma2
+    for (i, sample) in refits.into_iter().enumerate() {
+        match sample {
+            Some(s) => result.samples.push(s),
+            None => result.failed_indices.push(i as i32),
         }
-    );
-
-    Ok(result)
-}
-
-/// Parametric bootstrap with i.i.d. residual resampling.
-///
-/// Note: `optimizer`, `fallback_strategy`, and `max_retries` are retained for
-/// R FFI compatibility while bootstrap optimization delegates to
-/// `optimizer::optimize_on_scale`.
-#[allow(clippy::too_many_arguments)]
-pub fn parametric_bootstrap(
-    observed: &[f64],
-    depths: &[f64],
-    initial_params: &[f64],
-    shape_family: &str,
-    ascending: bool,
-    objective: &str,
-    optimizer: &str,
-    n_bootstrap: usize,
-    seed: Option<u64>,
-    fallback_strategy: &str,
-    max_retries: usize,
-    parallel: bool,
-) -> Result<BootstrapEngineResult, String> {
-    // Initialize result struct
-    let mut result = BootstrapEngineResult {
-        fitted_params: Vec::new(),
-        success_rate: 0.0,
-        parameter_samples: Vec::new(),
-        rmse_samples: Vec::new(),
-        r2_samples: Vec::new(),
-        aic_samples: Vec::new(),
-        failed_indices: Vec::new(),
-        message: String::new(),
-        ar1_coef: f64::NAN,
-        ar1_sigma2: f64::NAN,
-    };
-
-    // The scale of the original data, kept for every refit
-    let range = crate::optimizer::value_range(observed);
-
-    // Step 1: Initial optimization on original data
-    let initial_fit = match perform_initial_optimization(
-        observed,
-        depths,
-        initial_params,
-        shape_family,
-        ascending,
-        objective,
-        optimizer,
-        fallback_strategy,
-        max_retries,
-        range,
-    ) {
-        Ok(fit) => fit,
-        Err(e) => {
-            result.message = format!("Initial optimization failed: {}", e);
-            return Ok(result);
-        }
-    };
-    result.fitted_params = initial_fit.params.clone();
-
-    // Compute fitted values (shape output in [0, 1])
-    let fitted_normalized = match crate::shape_functions::eval_shape(
-        shape_family,
-        depths,
-        &initial_fit.params,
-        ascending,
-    ) {
-        Ok(f) => f,
-        Err(e) => {
-            result.message = format!("Failed to compute fitted values: {}", e);
-            return Ok(result);
-        }
-    };
-
-    // Scale fitted to data range for proper residual computation
-    let fitted = scale_to_range(&fitted_normalized, range);
-
-    // Compute residuals in proper data scale
-    let residuals: Vec<f64> = observed
-        .iter()
-        .zip(fitted.iter())
-        .map(|(o, f)| o - f)
-        .collect();
-
-    // Step 2: Bootstrap resampling
-    // CRITICAL: Use OPTIMIZED parameters from initial fit as anchors for all bootstrap iterations
-    let run_iter = |i: usize| {
-        let mut local_rng = iteration_rng(seed, i);
-        perform_bootstrap_iteration(
-            depths,
-            &fitted,
-            &residuals,
-            &initial_fit.params,
-            shape_family,
-            ascending,
-            objective,
-            optimizer,
-            fallback_strategy,
-            max_retries,
-            range,
-            &mut local_rng,
-        )
-    };
-
-    let bootstrap_results: Vec<Option<BootstrapSample>> = if parallel {
-        (0..n_bootstrap).into_par_iter().map(run_iter).collect()
-    } else {
-        (0..n_bootstrap).map(run_iter).collect()
-    };
-
-    // Step 3: Collect results
-    collect_bootstrap_results(bootstrap_results, &mut result);
-    result.message = format!(
-        "Parametric bootstrap completed: {} successful, {} failed",
-        result.parameter_samples.len(),
-        result.failed_indices.len()
-    );
-
-    Ok(result)
-}
-
-#[derive(Debug, Clone)]
-struct BootstrapSample {
-    params: Vec<f64>,
-    rmse: f64,
-    r2: f64,
-    aic: f64,
-}
-
-#[derive(Debug, Clone)]
-struct OptimizationResult {
-    params: Vec<f64>,
-    rmse: f64,
-    r2: f64,
-    aic: f64,
-}
-
-/// Block bootstrap preserving depth autocorrelation by resampling contiguous residual blocks.
-///
-/// Note: `optimizer`, `fallback_strategy`, and `max_retries` are retained for
-/// R FFI compatibility while bootstrap optimization delegates to
-/// `optimizer::optimize_on_scale`.
-#[allow(clippy::too_many_arguments)]
-pub fn block_bootstrap(
-    observed: &[f64],
-    depths: &[f64],
-    initial_params: &[f64],
-    shape_family: &str,
-    ascending: bool,
-    objective: &str,
-    optimizer: &str,
-    n_bootstrap: usize,
-    seed: Option<u64>,
-    fallback_strategy: &str,
-    max_retries: usize,
-    parallel: bool,
-    block_size: Option<usize>, // Block size in observations; if None, use ceil(sqrt(n))
-) -> Result<BootstrapEngineResult, String> {
-    // Initialize result struct
-    let mut result = BootstrapEngineResult {
-        fitted_params: Vec::new(),
-        success_rate: 0.0,
-        parameter_samples: Vec::new(),
-        rmse_samples: Vec::new(),
-        r2_samples: Vec::new(),
-        aic_samples: Vec::new(),
-        failed_indices: Vec::new(),
-        message: String::new(),
-        ar1_coef: f64::NAN,
-        ar1_sigma2: f64::NAN,
-    };
-
-    // The scale of the original data, kept for every refit
-    let range = crate::optimizer::value_range(observed);
-
-    // Step 1: Initial optimization on original data
-    let initial_fit = match perform_initial_optimization(
-        observed,
-        depths,
-        initial_params,
-        shape_family,
-        ascending,
-        objective,
-        optimizer,
-        fallback_strategy,
-        max_retries,
-        range,
-    ) {
-        Ok(fit) => fit,
-        Err(e) => {
-            result.message = format!("Initial optimization failed: {}", e);
-            return Ok(result);
-        }
-    };
-    result.fitted_params = initial_fit.params.clone();
-
-    // Compute fitted values
-    let fitted_normalized = match crate::shape_functions::eval_shape(
-        shape_family,
-        depths,
-        &initial_fit.params,
-        ascending,
-    ) {
-        Ok(f) => f,
-        Err(e) => {
-            result.message = format!("Failed to compute fitted values: {}", e);
-            return Ok(result);
-        }
-    };
-
-    // Scale fitted to data range
-    let fitted = scale_to_range(&fitted_normalized, range);
-
-    // Compute residuals
-    assert_eq!(
-        observed.len(),
-        fitted.len(),
-        "Observed ({}) and fitted ({}) must have same length",
-        observed.len(),
-        fitted.len()
-    );
-
-    let residuals: Vec<f64> = observed
-        .iter()
-        .zip(fitted.iter())
-        .map(|(o, f)| o - f)
-        .collect();
-
-    let n = residuals.len();
-
-    // Determine block size: ceil(sqrt(n)) if not specified, floored at 1
-    let b = block_size
-        .unwrap_or_else(|| ((n as f64).sqrt().ceil()) as usize)
-        .max(1);
-
-    // Step 2: Block bootstrap resampling
-    let run_iter = |i: usize| {
-        let mut local_rng = iteration_rng(seed, i);
-        let synthetic_residuals = resample_blocks(&residuals, b, &mut local_rng);
-
-        assert_eq!(
-            synthetic_residuals.len(),
-            fitted.len(),
-            "Synthetic residuals ({}) must equal fitted length ({})",
-            synthetic_residuals.len(),
-            fitted.len()
-        );
-
-        let synthetic_observed: Vec<f64> = (0..n)
-            .map(|idx| fitted[idx] + synthetic_residuals[idx])
-            .collect();
-
-        assert_eq!(
-            synthetic_observed.len(),
-            depths.len(),
-            "Synthetic observed ({}) must match depths length ({})",
-            synthetic_observed.len(),
-            depths.len()
-        );
-
-        perform_initial_optimization(
-            &synthetic_observed,
-            depths,
-            &initial_fit.params,
-            shape_family,
-            ascending,
-            objective,
-            optimizer,
-            fallback_strategy,
-            max_retries,
-            range,
-        )
-        .ok()
-        .map(|res| BootstrapSample {
-            params: res.params,
-            rmse: res.rmse,
-            r2: res.r2,
-            aic: res.aic,
-        })
-    };
-
-    let bootstrap_results: Vec<Option<BootstrapSample>> = if parallel {
-        (0..n_bootstrap).into_par_iter().map(run_iter).collect()
-    } else {
-        (0..n_bootstrap).map(run_iter).collect()
-    };
-
-    // Step 3: Collect results
-    collect_bootstrap_results(bootstrap_results, &mut result);
-    result.message = format!(
-        "Block bootstrap completed: {} successful, {} failed (block size = {})",
-        result.parameter_samples.len(),
-        result.failed_indices.len(),
-        b
-    );
-
-    Ok(result)
-}
-
-// Helper function: resample blocks of residuals
-fn resample_blocks(residuals: &[f64], block_size: usize, rng: &mut impl Rng) -> Vec<f64> {
-    let n = residuals.len();
-    let num_blocks = (n + block_size - 1) / block_size; // ceil(n / block_size)
-
-    let mut synthetic_residuals = Vec::with_capacity(n);
-
-    // Resample blocks with replacement until we have at least n points
-    while synthetic_residuals.len() < n {
-        let block_idx = rng.random_range(0..num_blocks);
-        let start = block_idx * block_size;
-        let end = (start + block_size).min(n);
-
-        synthetic_residuals.extend_from_slice(&residuals[start..end]);
     }
-
-    // Trim to exactly original length
-    synthetic_residuals.truncate(n);
-    synthetic_residuals
-}
-
-/// Optimize a single profile in original data space for bootstrap initialization and refits.
-///
-/// `_optimizer`, `_fallback_strategy`, and `_max_retries` are retained for R FFI
-/// parity; optimization currently delegates unconditionally to
-/// `optimizer::optimize_on_scale`, as `sm_optim()` does.
-#[allow(clippy::too_many_arguments)]
-fn perform_initial_optimization(
-    observed: &[f64],
-    depths: &[f64],
-    initial_params: &[f64],
-    shape_family: &str,
-    ascending: bool,
-    objective: &str,
-    _optimizer: &str,
-    _fallback_strategy: &str,
-    _max_retries: usize,
-    range: (f64, f64),
-) -> std::result::Result<OptimizationResult, String> {
-    let objective_func = crate::optimizer::create_objective(objective)
-        .map_err(|e| format!("Failed to create objective: {}", e))?;
-
-    let opt_result = crate::optimizer::optimize_on_scale(
-        observed,
-        depths,
-        initial_params,
-        shape_family,
-        ascending,
-        objective_func,
-        range,
-    )
-    .map_err(|e| format!("Optimization failed: {}", e))?;
-
-    // Compute diagnostics: eval_shape returns [0, 1], scale to observed range
-    let fitted_normalized =
-        crate::shape_functions::eval_shape(shape_family, depths, &opt_result.params, ascending)?;
-    let fitted = scale_to_range(&fitted_normalized, range);
-
-    let rmse = crate::objective::rmse(observed, &fitted);
-    let r2 = crate::objective::r_squared(observed, &fitted);
-    let aic = compute_aic(rmse, observed.len(), opt_result.params.len());
-
-    Ok(OptimizationResult {
-        params: opt_result.params,
-        rmse,
-        r2,
-        aic,
-    })
-}
-
-#[allow(clippy::too_many_arguments)]
-fn perform_bootstrap_iteration(
-    depths: &[f64],
-    fitted: &[f64],
-    residuals: &[f64],
-    initial_params: &[f64],
-    shape_family: &str,
-    ascending: bool,
-    objective: &str,
-    optimizer: &str,
-    fallback_strategy: &str,
-    max_retries: usize,
-    range: (f64, f64),
-    rng: &mut impl Rng,
-) -> Option<BootstrapSample> {
-    // Resample residuals
-    let resampled_residuals: Vec<f64> = (0..residuals.len())
-        .map(|_| *residuals.choose(rng).unwrap())
-        .collect();
-
-    // Create synthetic observed
-    let synthetic_observed: Vec<f64> = fitted
-        .iter()
-        .zip(resampled_residuals.iter())
-        .map(|(f, r)| f + r)
-        .collect();
-
-    // Re-optimize synthetic data (optimizer normalizes internally)
-    match perform_initial_optimization(
-        &synthetic_observed,
-        depths,
-        initial_params,
-        shape_family,
-        ascending,
-        objective,
-        optimizer,
-        fallback_strategy,
-        max_retries,
-        range,
-    ) {
-        Ok(result) => Some(BootstrapSample {
-            params: result.params,
-            rmse: result.rmse,
-            r2: result.r2,
-            aic: result.aic,
-        }),
-        Err(_) => None,
-    }
+    let (name, detail) = match resampling {
+        Resampling::Parametric => ("Parametric", String::new()),
+        Resampling::Sieve { .. } => (
+            "Sieve",
+            format!(
+                " (AR1 phi = {:.4}, sigma2 = {:.6})",
+                result.ar1_coef, result.ar1_sigma2
+            ),
+        ),
+        Resampling::Block { .. } => ("Block", String::new()),
+    };
+    result.message = format!(
+        "{} bootstrap completed: {} successful, {} failed{}",
+        name,
+        result.samples.len(),
+        result.failed_indices.len(),
+        detail
+    );
+    Ok(result)
 }
 
 fn compute_aic(rmse: f64, n_obs: usize, n_params: usize) -> f64 {
@@ -909,7 +419,7 @@ fn compute_aic(rmse: f64, n_obs: usize, n_params: usize) -> f64 {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::optimizer::{create_objective, optimize_with_uncertainty};
+    use crate::optimizer::optimize_with_uncertainty;
 
     fn wetting_front_profile(ascending: bool, with_ripple: bool) -> (Vec<f64>, Vec<f64>) {
         let depths: Vec<f64> = (0..12).map(|i| 5.0 + i as f64 * 8.0).collect();
@@ -935,529 +445,152 @@ mod tests {
     }
 
     #[test]
-    fn test_covariance_from_curvature_well_conditioned() {
-        let hessian = vec![vec![4.0, 1.0], vec![1.0, 4.0]];
-        let res = covariance_from_curvature(&hessian, 1.2).unwrap();
+    fn covariance_is_the_scaled_inverse() {
+        // inv([[4, 1], [1, 4]]) = [[4/15, -1/15], [-1/15, 4/15]]
+        let c = covariance_from_curvature(&[vec![4.0, 1.0], vec![1.0, 4.0]], 1.2).unwrap();
+        assert!((c[0][0] - 1.2 * 4.0 / 15.0).abs() < 1e-12);
+        assert!((c[0][1] + 1.2 / 15.0).abs() < 1e-12);
+        let u = UncertaintyResult::new(c, 2);
+        assert!((u.correlations[0][1] + 0.25).abs() < 1e-12);
+        assert!((u.std_errors[1] - (1.2_f64 * 4.0 / 15.0).sqrt()).abs() < 1e-12);
 
-        assert_eq!(res.std_errors.len(), 2);
-
-        // inv([[4, 1], [1, 4]]) = [[4/15, -1/15], [-1/15, 4/15]], scaled by 1.2
-        let expected_diag: f64 = (4.0 / 15.0) * 1.2;
-        let expected_off: f64 = (-1.0 / 15.0) * 1.2;
-        let expected_se = expected_diag.sqrt();
-
-        assert!((res.cov_matrix[0][0] - expected_diag).abs() < 1e-12);
-        assert!((res.cov_matrix[1][1] - expected_diag).abs() < 1e-12);
-        assert!((res.cov_matrix[0][1] - expected_off).abs() < 1e-12);
-        assert!((res.cov_matrix[1][0] - expected_off).abs() < 1e-12);
-        assert!((res.std_errors[0] - expected_se).abs() < 1e-12);
-        assert!((res.std_errors[1] - expected_se).abs() < 1e-12);
-        assert!((res.correlations[0][0] - 1.0).abs() < 1e-12);
-        assert!((res.correlations[1][1] - 1.0).abs() < 1e-12);
-        assert!((res.correlations[0][1] + 0.25).abs() < 1e-12);
-    }
-
-    #[test]
-    fn test_covariance_from_curvature_rejects_invalid_matrices() {
-        let empty: Vec<Vec<f64>> = vec![];
-        assert!(covariance_from_curvature(&empty, 1.0)
-            .unwrap_err()
-            .contains("Empty"));
-
-        let non_square = vec![vec![1.0, 0.0], vec![0.0]];
-        assert!(covariance_from_curvature(&non_square, 1.0)
-            .unwrap_err()
-            .contains("not square"));
-
-        let singular = vec![vec![1.0, 2.0], vec![2.0, 4.0]];
-        assert!(covariance_from_curvature(&singular, 1.0)
-            .unwrap_err()
-            .contains("singular"));
-    }
-
-    #[test]
-    fn test_optimize_with_uncertainty_methods() {
-        let (observed, depths) = wetting_front_profile(false, true);
-        let init = [25.0, 75.0];
-
-        for method in ["hessian", "fisher", "jackknife"] {
-            let obj = create_objective("rmse").unwrap();
-            let res = optimize_with_uncertainty(
-                &observed,
-                &depths,
-                &init,
-                "wetting_front",
-                false,
-                obj,
-                method,
-            )
-            .unwrap();
-
-            assert_eq!(res.uncertainty_method.as_deref(), Some(method));
-            let se = res.std_errors.expect("std_errors should be populated");
-            let cov = res.cov_matrix.expect("cov_matrix should be populated");
-            let corr = res.correlations.expect("correlations should be populated");
-
-            assert_eq!(se.len(), 2);
-            assert!(se.iter().all(|v| v.is_finite() && *v >= 0.0));
-            assert_eq!(cov.len(), 2);
-            assert_eq!(corr.len(), 2);
-            assert!(cov.iter().flatten().all(|v| v.is_finite()));
-            assert!(corr.iter().flatten().all(|v| v.is_finite()));
-        }
-
-        for method in ["none", "unsupported_method"] {
-            let obj = create_objective("rmse").unwrap();
-            let res = optimize_with_uncertainty(
-                &observed,
-                &depths,
-                &init,
-                "wetting_front",
-                false,
-                obj,
-                method,
-            )
-            .unwrap();
-
-            assert!(res.std_errors.is_none());
-            assert!(res.cov_matrix.is_none());
-            assert!(res.correlations.is_none());
-            assert!(res.uncertainty_method.is_none());
+        for bad in [
+            vec![],
+            vec![vec![1.0, 0.0], vec![0.0]],
+            vec![vec![1.0, 2.0], vec![2.0, 4.0]],
+        ] {
+            assert!(covariance_from_curvature(&bad, 1.0).is_err());
         }
     }
 
     #[test]
-    fn ar1_residuals_keep_the_residual_mean() {
-        let m = AR1Model {
-            phi: 0.9,
-            sigma2: 1.0,
-            mean_residual: 2.0,
-        };
-        let r = reconstruct_residuals_from_innovations(&m, &[0.0; 100]);
-        assert!(r.iter().all(|v| (v - 2.0).abs() < 1e-12));
-    }
-
-    #[test]
-    fn test_parametric_bootstrap_seed_repeatability_and_parallel_parity() {
+    fn every_uncertainty_method_gives_finite_errors() {
         let (observed, depths) = wetting_front_profile(false, true);
-        let init = [30.0, 70.0];
-
-        let seq_a = parametric_bootstrap(
-            &observed,
-            &depths,
-            &init,
-            "wetting_front",
-            false,
-            "rmse",
-            "auto",
-            8,
-            Some(42),
-            "strict",
-            3,
-            false,
-        )
-        .unwrap();
-        let seq_b = parametric_bootstrap(
-            &observed,
-            &depths,
-            &init,
-            "wetting_front",
-            false,
-            "rmse",
-            "auto",
-            8,
-            Some(42),
-            "strict",
-            3,
-            false,
-        )
-        .unwrap();
-        let par = parametric_bootstrap(
-            &observed,
-            &depths,
-            &init,
-            "wetting_front",
-            false,
-            "rmse",
-            "auto",
-            8,
-            Some(42),
-            "strict",
-            3,
-            true,
-        )
-        .unwrap();
-        let diff_seed = parametric_bootstrap(
-            &observed,
-            &depths,
-            &init,
-            "wetting_front",
-            false,
-            "rmse",
-            "auto",
-            8,
-            Some(99),
-            "strict",
-            3,
-            false,
-        )
-        .unwrap();
-
-        assert_eq!(seq_a.parameter_samples, seq_b.parameter_samples);
-        assert_eq!(seq_a.rmse_samples, seq_b.rmse_samples);
-        assert_eq!(seq_a.parameter_samples, par.parameter_samples);
-        assert_eq!(seq_a.rmse_samples, par.rmse_samples);
-        assert_ne!(seq_a.parameter_samples, diff_seed.parameter_samples);
-        assert_eq!(seq_a.parameter_samples.len(), 8);
-        assert!((seq_a.success_rate - 1.0).abs() < 1e-12);
-        assert!(seq_a.failed_indices.is_empty());
-        assert!(seq_a.ar1_coef.is_nan());
-        assert!(seq_a.ar1_sigma2.is_nan());
-        assert!(seq_a
-            .parameter_samples
-            .iter()
-            .flatten()
-            .all(|v| v.is_finite()));
-        assert!(seq_a.rmse_samples.iter().all(|v| v.is_finite()));
-        assert!(seq_a.r2_samples.iter().all(|v| v.is_finite()));
-        assert!(seq_a.aic_samples.iter().all(|v| v.is_finite()));
+        for method in ["hessian", "fisher", "jackknife", "none"] {
+            let fit = optimize_with_uncertainty(
+                &observed,
+                &depths,
+                &[25.0, 75.0],
+                "wetting_front",
+                false,
+                create_objective("rmse").unwrap(),
+                method,
+            )
+            .unwrap();
+            if method == "none" {
+                assert!(fit.uncertainty.is_none());
+                continue;
+            }
+            let u = fit.uncertainty.unwrap();
+            assert_eq!((u.std_errors.len(), u.level_errors.len()), (2, 2));
+            assert!(u.std_errors.iter().chain(&u.level_errors).all(|v| *v > 0.0));
+            assert!(u.correlations.iter().flatten().all(|v| v.is_finite()));
+        }
     }
 
+    fn run(
+        observed: &[f64],
+        depths: &[f64],
+        ascending: bool,
+        resampling: Resampling,
+        seed: u64,
+        parallel: bool,
+    ) -> BootstrapEngineResult {
+        bootstrap(
+            observed,
+            depths,
+            &[30.0, 70.0],
+            "wetting_front",
+            ascending,
+            "rmse",
+            resampling,
+            8,
+            Some(seed),
+            parallel,
+        )
+        .unwrap()
+    }
+
+    const ALL: [Resampling; 3] = [
+        Resampling::Parametric,
+        Resampling::Sieve { fallback: false },
+        Resampling::Block { size: None },
+    ];
+
     #[test]
-    fn test_sieve_bootstrap_repeatability_and_ar1_fallback() {
+    fn a_seed_repeats_in_sequence_and_in_parallel() {
         let (observed, depths) = wetting_front_profile(false, true);
-        let init = [30.0, 70.0];
-
-        let seq = sieve_bootstrap(
-            &observed,
-            &depths,
-            &init,
-            "wetting_front",
-            false,
-            "rmse",
-            "auto",
-            8,
-            Some(42),
-            "auto",
-            3,
-            false,
-            false,
-        )
-        .unwrap();
-        let par = sieve_bootstrap(
-            &observed,
-            &depths,
-            &init,
-            "wetting_front",
-            false,
-            "rmse",
-            "auto",
-            8,
-            Some(42),
-            "auto",
-            3,
-            true,
-            false,
-        )
-        .unwrap();
-
-        assert_eq!(seq.parameter_samples, par.parameter_samples);
-        assert_eq!(seq.rmse_samples, par.rmse_samples);
-        assert_eq!(seq.parameter_samples.len(), 8);
-        assert!(seq.ar1_coef.is_finite());
-        assert!(seq.ar1_sigma2.is_finite());
-        assert!(seq.failed_indices.is_empty());
-
-        // Constant profile produces zero residuals -> AR(1) fitting fails
-        let const_obs = vec![2.5; depths.len()];
-        let no_fallback = sieve_bootstrap(
-            &const_obs,
-            &depths,
-            &init,
-            "wetting_front",
-            false,
-            "rmse",
-            "auto",
-            4,
-            Some(42),
-            "strict",
-            3,
-            false,
-            false,
-        )
-        .unwrap();
-        assert!(no_fallback.parameter_samples.is_empty());
-        assert_eq!(no_fallback.success_rate, 0.0);
-        assert!(no_fallback.message.contains("fallback disabled"));
-
-        let with_fallback = sieve_bootstrap(
-            &const_obs,
-            &depths,
-            &init,
-            "wetting_front",
-            false,
-            "rmse",
-            "auto",
-            4,
-            Some(42),
-            "auto",
-            3,
-            false,
-            true,
-        )
-        .unwrap();
-        assert_eq!(with_fallback.parameter_samples.len(), 4);
-        assert!((with_fallback.success_rate - 1.0).abs() < 1e-12);
-        assert!(with_fallback.ar1_coef.is_nan());
-    }
-
-    #[test]
-    fn test_block_bootstrap_seed_repeatability_and_block_size() {
-        let (observed, depths) = wetting_front_profile(false, true);
-        let init = [30.0, 70.0];
-
-        let seq = block_bootstrap(
-            &observed,
-            &depths,
-            &init,
-            "wetting_front",
-            false,
-            "rmse",
-            "auto",
-            8,
-            Some(42),
-            "strict",
-            3,
-            false,
-            Some(3),
-        )
-        .unwrap();
-        let par = block_bootstrap(
-            &observed,
-            &depths,
-            &init,
-            "wetting_front",
-            false,
-            "rmse",
-            "auto",
-            8,
-            Some(42),
-            "strict",
-            3,
-            true,
-            Some(3),
-        )
-        .unwrap();
-        let auto_block = block_bootstrap(
-            &observed,
-            &depths,
-            &init,
-            "wetting_front",
-            false,
-            "rmse",
-            "auto",
-            8,
-            Some(42),
-            "strict",
-            3,
-            false,
-            None,
-        )
-        .unwrap();
-
-        assert_eq!(seq.parameter_samples, par.parameter_samples);
-        assert_eq!(seq.rmse_samples, par.rmse_samples);
-        assert_eq!(seq.parameter_samples.len(), 8);
-        assert_eq!(auto_block.parameter_samples.len(), 8);
-        assert!(seq.failed_indices.is_empty());
-        assert!(seq.ar1_coef.is_nan());
-        assert!(seq.ar1_sigma2.is_nan());
-        assert!(seq
-            .parameter_samples
-            .iter()
-            .flatten()
-            .all(|v| v.is_finite()));
-    }
-
-    #[test]
-    fn test_bootstrap_ascending_plumbing_all_engines() {
-        // Use "abrupt" where width >= 0.1 prevents parameter-reversal from mimicking !ascending.
-        let depths: Vec<f64> = (0..12).map(|i| 5.0 + i as f64 * 8.0).collect();
-        let base =
-            crate::shape_functions::eval_shape("abrupt", &depths, &[50.0, 10.0], true).unwrap();
-        let ripple = [
-            0.05, 0.03, -0.04, -0.05, 0.03, 0.04, -0.03, -0.04, 0.02, 0.03, -0.02, -0.03,
-        ];
-        let observed: Vec<f64> = base
-            .iter()
-            .enumerate()
-            .map(|(i, &y)| 1.0 + 4.0 * y + ripple[i])
-            .collect();
-        let init = [50.0, 10.0];
-
-        let p_asc = parametric_bootstrap(
-            &observed,
-            &depths,
-            &init,
-            "abrupt",
-            true,
-            "rmse",
-            "auto",
-            4,
-            Some(7),
-            "strict",
-            3,
-            false,
-        )
-        .unwrap();
-        let p_desc = parametric_bootstrap(
-            &observed,
-            &depths,
-            &init,
-            "abrupt",
-            false,
-            "rmse",
-            "auto",
-            4,
-            Some(7),
-            "strict",
-            3,
-            false,
-        )
-        .unwrap();
-
-        let s_asc = sieve_bootstrap(
-            &observed,
-            &depths,
-            &init,
-            "abrupt",
-            true,
-            "rmse",
-            "auto",
-            4,
-            Some(7),
-            "auto",
-            3,
-            false,
-            true,
-        )
-        .unwrap();
-        let s_desc = sieve_bootstrap(
-            &observed,
-            &depths,
-            &init,
-            "abrupt",
-            false,
-            "rmse",
-            "auto",
-            4,
-            Some(7),
-            "auto",
-            3,
-            false,
-            true,
-        )
-        .unwrap();
-
-        let b_asc = block_bootstrap(
-            &observed,
-            &depths,
-            &init,
-            "abrupt",
-            true,
-            "rmse",
-            "auto",
-            4,
-            Some(7),
-            "strict",
-            3,
-            false,
-            Some(3),
-        )
-        .unwrap();
-        let b_desc = block_bootstrap(
-            &observed,
-            &depths,
-            &init,
-            "abrupt",
-            false,
-            "rmse",
-            "auto",
-            4,
-            Some(7),
-            "strict",
-            3,
-            false,
-            Some(3),
-        )
-        .unwrap();
-
-        for (asc, desc) in [(p_asc, p_desc), (s_asc, s_desc), (b_asc, b_desc)] {
-            let mean_rmse_asc =
-                asc.rmse_samples.iter().sum::<f64>() / asc.rmse_samples.len() as f64;
-            let mean_rmse_desc =
-                desc.rmse_samples.iter().sum::<f64>() / desc.rmse_samples.len() as f64;
-            assert!(
-                mean_rmse_asc < mean_rmse_desc * 0.5,
-                "expected ascending=true fit to clearly beat ascending=false on ascending profile ({} vs {})",
-                mean_rmse_asc,
-                mean_rmse_desc
+        for method in ALL {
+            let a = run(&observed, &depths, false, method, 42, false);
+            assert_eq!(a.samples.len(), 8, "{method:?} {}", a.message);
+            assert_eq!(
+                a.samples,
+                run(&observed, &depths, false, method, 42, true).samples
             );
-            assert_ne!(asc.parameter_samples, desc.parameter_samples);
+            assert_ne!(
+                a.samples,
+                run(&observed, &depths, false, method, 99, false).samples
+            );
+            assert_eq!(
+                a.ar1_coef.is_finite(),
+                matches!(method, Resampling::Sieve { .. })
+            );
         }
     }
 
     #[test]
-    fn test_collect_bootstrap_results_failed_indices_zero_based() {
-        let sample = |p: f64| BootstrapSample {
-            params: vec![p, p + 1.0],
-            rmse: 0.1,
-            r2: 0.99,
-            aic: -10.0,
-        };
-        let samples = vec![Some(sample(1.0)), None, Some(sample(2.0)), None, None];
-        let mut res = BootstrapEngineResult {
-            fitted_params: Vec::new(),
-            success_rate: 0.0,
-            parameter_samples: Vec::new(),
-            rmse_samples: Vec::new(),
-            r2_samples: Vec::new(),
-            aic_samples: Vec::new(),
-            failed_indices: Vec::new(),
-            message: String::new(),
-            ar1_coef: f64::NAN,
-            ar1_sigma2: f64::NAN,
-        };
-
-        collect_bootstrap_results(samples, &mut res);
-
-        assert_eq!(res.parameter_samples.len(), 2);
-        assert_eq!(res.failed_indices, vec![1, 3, 4]);
-        assert!((res.success_rate - 0.4).abs() < 1e-12);
+    fn the_wrong_direction_gives_no_samples() {
+        let (observed, depths) = wetting_front_profile(true, true);
+        for method in ALL {
+            assert_eq!(
+                run(&observed, &depths, true, method, 7, false)
+                    .samples
+                    .len(),
+                8
+            );
+            let wrong = run(&observed, &depths, false, method, 7, false);
+            assert!(wrong.samples.is_empty());
+            assert!(wrong.message.contains("ascending = false"));
+        }
     }
 
     #[test]
-    fn test_bootstrap_invalid_shape_graceful_failure() {
-        let (observed, depths) = wetting_front_profile(false, false);
-        let init = [30.0, 70.0];
-
-        let p = parametric_bootstrap(
-            &observed,
+    fn a_sieve_without_residuals_falls_back_only_if_allowed() {
+        let (_, depths) = wetting_front_profile(false, false);
+        let flat = vec![2.5; depths.len()];
+        let strict = run(
+            &flat,
             &depths,
-            &init,
-            "unknown_shape",
             false,
-            "rmse",
-            "auto",
-            4,
-            Some(1),
-            "strict",
-            3,
+            Resampling::Sieve { fallback: false },
+            1,
             false,
-        )
-        .unwrap();
-        assert_eq!(p.success_rate, 0.0);
-        assert!(p.parameter_samples.is_empty());
-        assert!(p.message.contains("Initial optimization failed"));
+        );
+        assert!(strict.samples.is_empty() && strict.message.contains("fallback disabled"));
+        let loose = run(
+            &flat,
+            &depths,
+            false,
+            Resampling::Sieve { fallback: true },
+            1,
+            false,
+        );
+        assert_eq!(loose.samples.len(), 8);
+        assert!(loose.ar1_coef.is_nan());
+    }
+
+    #[test]
+    fn resampled_ar1_residuals_keep_their_variance_at_the_surface() {
+        let mut rng = Pcg64::seed_from_u64(3);
+        let mut r = vec![0.0; 400];
+        for i in 1..r.len() {
+            r[i] = 0.9 * r[i - 1] + if (i * 7919) % 13 < 6 { 1.0 } else { -6.0 / 7.0 };
+        }
+        let var = |v: &[f64]| v.iter().map(|a| a * a).sum::<f64>() / v.len() as f64;
+        let first: Vec<f64> = (0..2000)
+            .map(|_| resample_ar1(&r, 0.9, &mut rng)[0])
+            .collect();
+        let expected = var(&r.windows(2).map(|w| w[1] - 0.9 * w[0]).collect::<Vec<_>>()) / 0.19;
+        assert!((var(&first) / expected - 1.0).abs() < 0.15);
     }
 }

@@ -50,14 +50,18 @@ sm_optim_ssq <- function(observed, predicted, ...) {
 #' @param scale_method character. Scaling method for mapping shape output to observed range:
 #'   \code{"proportional"} (default, preserves natural asymptotes on \code{[0, 1]}) or
 #'   \code{"anchored"} (normalizes evaluated shape to observed min/max).
-#' @return numeric vector or function when `as_function=TRUE`
+#' @param levels numeric. Lower and upper level that the shape range \code{[0, 1]} is mapped to, by default the
+#'   smallest and largest observed value. Use \code{levels = fit$levels} to redraw a curve fitted by `sm_optim()`.
+#' @return numeric vector or function when `as_function=TRUE`. `sm_optim()` returns a list with the
+#'   `fitted` curve, the shape parameters `params`, the lower and upper `levels`, and the input data
+#'   and settings of the fit.
 #' @export
 #' @rdname sm_motif
 #' @section Parameter Semantics by Motif Type:
 #'
-#' - **Uniform:** Single constant value
-#' - **Gradational:** c(start_value, end_value); order matters
-#' - **Exponential:** c(surface_value, decay_rate); order matters
+#' - **Uniform:** Position of the constant between the lowest (0) and highest (1) observed value
+#' - **Gradational:** c(start_depth, end_depth); order matters
+#' - **Exponential:** c(surface_value, decay_rate); order matters. The surface value has no effect on the curve
 #' - **Wetting Front:** c(inflection_start, inflection_end); can be sorted
 #' - **Abrupt:** c(discontinuity_depth, transition_width); order matters
 #' - **Peak:** c(depth_of_max, width, skewness); order matters
@@ -75,7 +79,10 @@ sm_optim_ssq <- function(observed, predicted, ...) {
 #' plot(rep(c(0, 50), 100), 1:200, ylim = c(200, 0), type = "n")
 #' points(clay_spline, 1:200, pch = "+")
 #' lines(sm_motif(clay_spline, c(40, 60)), 1:200, col = "red", lty = 2)
-#' lines(sm_optim(clay_spline, c(40,60))$fitted, 1:200, col = "blue")
+#' fit <- sm_optim(clay_spline, c(40, 60))
+#' fit$params
+#' fit$levels
+#' lines(fit$fitted, 1:200, col = "blue")
 #' legend("bottomleft", c("Input", "Initial", "Optimized"),
 #'        pch = c("+", NA, NA),
 #'        lty = c(NA, 2, 1),
@@ -84,7 +91,8 @@ sm_motif <- function(observed, params,
                      FUN = sm_shape_sigmoid,
                      ..., depths = NULL, ylim = .DEFAULT_DEPTH_RANGE,
                      as_function = FALSE,
-                     scale_method = c("proportional", "anchored")) {
+                     scale_method = c("proportional", "anchored"),
+                     levels = range(observed)) {
   scale_method <- match.arg(scale_method)
 
   if (!is.null(depths) && length(depths) != length(observed)) {
@@ -99,7 +107,7 @@ sm_motif <- function(observed, params,
   .fun <- \(eval_depths) {
     shape_output <- FUN(eval_depths, params, ...)
     .scaleprop(shape_output,
-               xlim = c(min(observed), max(observed)),
+               xlim = as.numeric(levels),
                shape_range = shape_range)
   }
   if (as_function)
@@ -231,40 +239,20 @@ sm_create_soil_objective <- function(type, ...) {
 #'
 #' @param x numeric. Vector of soil property values.
 #' @param motif_type character. Type of motif: "uniform", "gradational", "exponential", "wetting_front", "abrupt", "peak", "minimax".
+#' @param depths numeric. Depths of the values.
 #' @return numeric vector of initial parameters.
 #' @keywords internal
-.suggest_initial_params <- function(x, motif_type = "exponential") {
-  n <- length(x)
-  # Ensure depths are within valid range
-  clamp_depth <- function(d) max(1, min(n, d))
-  
+.suggest_initial_params <- function(x, motif_type = "exponential", depths = seq_along(x)) {
+  lo <- min(depths)
+  width <- max(max(depths) - lo, 1)
   switch(motif_type,
-    "uniform" = mean(x),
-    "gradational" = c(min(x), max(x)),
-    "exponential" = c(max(x), 0.01),
-    "wetting_front" = {
-      q <- quantile(x, c(0.25, 0.75))
-      # If quantiles are the same, use fixed positions
-      if (q[1] == q[2]) c(0.25 * n, 0.75 * n) else c(q[1], q[2])
-    },
-    "abrupt" = {
-      # Find largest change point, default to middle if no change
-      changes <- diff(x)
-      depth <- if (all(changes == 0)) n/2 else which.max(abs(changes))
-      width <- max(sd(x), 0.1)  # Minimum width to avoid division by zero
-      c(clamp_depth(depth), width)
-    },
-    "peak" = {
-      depth <- clamp_depth(which.max(x))
-      width <- max(sd(x), 0.1)
-      c(depth, width)
-    },
-    "minimax" = {
-      depth_min <- clamp_depth(which.min(x))
-      depth_max <- clamp_depth(which.max(x))
-      width <- max(sd(x), 0.1)
-      c(depth_min, width, depth_max, width)
-    },
+    "uniform" = 0.5,
+    "gradational" = ,
+    "wetting_front" = lo + c(0.25, 0.75) * width,
+    "exponential" = c(1, 3 / width),
+    "abrupt" = c(depths[which.max(abs(diff(x)))], width / 20),
+    "peak" = c(depths[which.max(x)], width / 6),
+    "minimax" = c(depths[which.min(x)], width / 6, depths[which.max(x)], width / 6),
     stop("Unknown motif_type: ", motif_type)
   )
 }
@@ -336,47 +324,105 @@ sm_optim_r_impl <- function(observed, params, ...,
     depth_vector <- depths
   }
 
-  method <- if (length(params) == 1) "Brent" else "Nelder-Mead"
-  lower <- if (length(params) == 1) 0 else -Inf  # Shape parameters are in [0,1]
-  upper <- if (length(params) == 1) 1 else Inf
+  if (!all(is.finite(observed), is.finite(depth_vector))) {
+    stop("observed values and depths must be finite")
+  }
+  family <- .shape_family_name(FUN)
+  anchored <- scale_method == "anchored"
+  # "uniform" fits a level between the observed limits; "anchored" keeps those limits
+  fixed_levels <- anchored || family == "uniform"
+  evaluate <- function(p, levels = NULL) {
+    p <- .canonical_params(family, p, depth_vector)
+    if (fixed_levels) {
+      levels <- range(observed)
+      fitted <- sm_motif(observed, p, FUN = FUN, ..., depths = depth_vector,
+                         scale_method = scale_method)
+    } else {
+      shape <- pmin(pmax(FUN(depth_vector, p, ...), 0), 1)
+      if (is.null(levels)) levels <- .fit_levels(observed, shape)
+      fitted <- levels[1] + (levels[2] - levels[1]) * shape
+    }
+    list(params = p, levels = levels, fitted = fitted)
+  }
+  # a curve that is not finite is a poor candidate, not an error
+  finite <- function(v) if (is.finite(v)) v else 1e100
+  cost <- function(p) finite(OPTFUN(evaluate(p)$fitted, observed))
 
-  fit <- suppressWarnings(stats::optim(params, function(p) OPTFUN(sm_motif(observed, p, FUN = FUN, depths = depth_vector, scale_method = scale_method, ...), observed),
-                      method = method, lower = lower, upper = upper))
+  if (family == "abrupt" && length(params) == 1) {
+    # a hard step changes the fit only at the depths of the data
+    costs <- vapply(depth_vector, cost, numeric(1))
+    fit <- list(par = depth_vector[which.min(costs)], convergence = 0)
+  } else if (length(params) == 1) {
+    fit <- stats::optim(params, cost, method = "Brent", lower = 0, upper = 1)
+  } else {
+    others <- .candidate_starts(family, params, depth_vector)
+    others <- others[order(vapply(others, cost, numeric(1)))]
+    fits <- lapply(c(list(params), utils::head(others, 3)), function(p) {
+      stats::optim(p, cost, method = "Nelder-Mead", control = list(maxit = 2000))
+    })
+    fit <- fits[[which.min(vapply(fits, `[[`, numeric(1), "value"))]]
+  }
+  best <- evaluate(fit$par)
 
-  # Only sort for specific motif types where it makes sense
-  final_par <- fit$par
-  if (identical(FUN, sm_shape_wetting_front)) {
-    final_par <- sort(final_par)
+  least_squares <- identical(OPTFUN, sm_optim_rmse) || identical(OPTFUN, sm_optim_ssq)
+  if (!fixed_levels && !least_squares) {
+    # the levels so far are the least-squares ones: move all parameters together
+    n <- length(params)
+    from_all <- function(all) evaluate(all[seq_len(n)], all[n + 1:2])
+    all_cost <- function(all) {
+      if (all[n + 2] < all[n + 1]) return(1e100)
+      finite(OPTFUN(from_all(all)$fitted, observed))
+    }
+    fit <- stats::optim(c(best$params, best$levels), all_cost, method = "Nelder-Mead",
+                        control = list(maxit = 5000))
+    best <- from_all(fit$par)
   }
 
-  res <- sm_motif(observed, final_par, FUN = FUN, depths = depth_vector, scale_method = scale_method, ...)
-  optimization_result <- list(
-    fitted = res,
-    params = final_par,
+  flat <- !fixed_levels && .is_flat_fit(observed, best$levels, family)
+  converged <- fit$convergence == 0 && !flat
+  structure(list(
+    fitted = best$fitted,
+    params = best$params,
+    levels = stats::setNames(as.numeric(best$levels), c("lower", "upper")),
+    n_fitted = if (anchored) length(params) else .n_fitted(family, length(params)),
     observed = observed,
     depths = depth_vector,
-    shape_family = .shape_family_name(FUN),
+    shape_family = family,
     objective = if (identical(OPTFUN, sm_optim_ssq)) "sse" else if (identical(OPTFUN, sm_optim_rmse)) "rmse" else "custom",
     algorithm = "nelder_mead",
-    converged = fit$convergence == 0,
-    message = if (fit$convergence == 0) "Optimization completed successfully" else "Optimization may not have converged"
-  )
-  class(optimization_result) <- "soilmotif_optimization"
-  optimization_result
+    converged = converged,
+    message = .fit_message(converged, flat)
+  ), class = "soilmotif_optimization")
+}
+
+.fit_message <- function(converged, flat) {
+  if (flat) {
+    "The fitted curve is flat"
+  } else if (converged) {
+    "Optimization completed successfully"
+  } else {
+    "Optimization may not have converged"
+  }
 }
 
 #' @export
 #' @rdname sm_motif
 #' @param use_rust logical. If TRUE, attempt to use high-performance Rust backend (if available). Defaults to FALSE.
 #' @param compare logical. If TRUE, run both R and Rust implementations and return comparison results. Defaults to FALSE.
-#' @param uncertainty_method character. Standard errors of the parameters: "none" (default), "hessian" or "fisher" (least squares covariance from second derivatives or from the Jacobian) or "jackknife" (leave one out). Needs `use_rust = TRUE`. All three assume independent residuals; for autocorrelated residuals use [sm_optim_bootstrap()] with `method = "sieve"` or `"block"`.
-#' @param algorithm character. Accepted for compatibility: "auto" (default), "nelder_mead", "lbfgs", "particle_swarm", "simulated_annealing" or "newton_cg". The Rust backend always uses Nelder-Mead with a grid search fallback (grid search only, for one parameter).
+#' @param uncertainty_method character. Standard errors of the parameters: "none" (default), "hessian" or "fisher" (least squares covariance of parameters and levels, from second derivatives or from the Jacobian) or "jackknife" (leave one out). Needs `use_rust = TRUE`. The errors of the levels are in `level_errors`. All three assume independent residuals; for autocorrelated residuals use [sm_optim_bootstrap()] with `method = "sieve"` or `"block"`.
+#' @param algorithm character. Accepted for compatibility: "auto" (default), "nelder_mead", "lbfgs", "particle_swarm", "simulated_annealing" or "newton_cg". The Rust backend uses Nelder-Mead from several starts, and a line search if there is one parameter to find.
 #' @details
-#' sm_optim uses numerical optimization to find the best-fitting parameters for a given
-#' shape function. It employs Brent's method for single parameters and Nelder-Mead
-#' for multi-parameter optimization. Parameters are constrained to reasonable ranges
-#' (shape parameters typically in the range 0 to 1 for single parameters). For wetting_front motifs,
-#' parameters are automatically sorted after optimization.
+#' `sm_optim()` fits `lower + (upper - lower) * shape(depth)`. It searches the shape parameters
+#' and, for each candidate, solves for the lower and upper level by least squares, so the levels
+#' can lie inside or outside the observed range. They lie far outside if the transition runs beyond the
+#' profile, and are then poorly known. `upper` is never below `lower`: if the data
+#' run against the direction set by `ascending`, the fitted curve is flat, with a warning, and
+#' `converged` is `FALSE`. Two cases keep the observed limits as levels: `sm_shape_uniform()`,
+#' whose one parameter is the level, and `scale_method = "anchored"`.
+#'
+#' The search uses Nelder-Mead from `params` and from the best of a set of starts over the whole
+#' profile (Brent's method on 0 to 1 for a single parameter). A custom `FUN` is searched from `params` only.
+#' For sigmoid and wetting front shapes the two depths are returned in increasing order.
 #'
 #' With `use_rust = TRUE` the built-in shapes are fitted by the Rust backend with
 #' `sm_optim_rmse` or `sm_optim_ssq` as the objective. A custom `FUN` or `OPTFUN`, or
@@ -470,24 +516,29 @@ sm_optim <- function(observed, params, ..., FUN = sm_shape_sigmoid,
     warning("Standard errors could not be computed for this fit", call. = FALSE)
   }
 
-  fitted <- sm_motif(observed, res$params, FUN = FUN, depths = depths, ...)
+  fitted <- sm_motif(observed, res$params, FUN = FUN, depths = depths, levels = res$levels, ...)
   if (!all(is.finite(fitted))) {
     stop("the fitted parameters give no finite curve")
   }
+  flat <- .is_flat_fit(observed, res$levels, family)
+  has_errors <- length(res$std_errors) > 0
 
   structure(list(
     fitted = fitted,
     params = res$params,
+    levels = stats::setNames(res$levels, c("lower", "upper")),
+    n_fitted = .n_fitted(family, length(params)),
     observed = observed,
     depths = depths,
     shape_family = family,
     objective = objective,
     algorithm = algorithm,
     converged = res$converged,
-    message = if (res$converged) "Optimization completed successfully" else "Optimization may not have converged",
-    std_errors = if (length(res$std_errors) > 0) res$std_errors,
-    cov_matrix = if (length(res$std_errors) > 0) res$cov_matrix,
-    correlations = if (length(res$std_errors) > 0) res$correlations,
+    message = .fit_message(res$converged, flat),
+    std_errors = if (has_errors) res$std_errors,
+    level_errors = if (has_errors) stats::setNames(res$level_errors, c("lower", "upper")),
+    cov_matrix = if (has_errors) res$cov_matrix,
+    correlations = if (has_errors) res$correlations,
     uncertainty_method = uncertainty_method
   ), class = "soilmotif_optimization")
 }

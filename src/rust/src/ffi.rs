@@ -296,55 +296,6 @@ fn shape_eval_rust(
     }
 }
 
-/// Optimize a single profile (legacy interface).
-///
-/// @keywords internal
-#[savvy]
-fn optimize_profile_rust(
-    observed: NumericSexp,
-    x: NumericSexp,
-    initial_params: NumericSexp,
-    shape_type: &str,
-    ascending: bool,
-) -> savvy::Result<Sexp> {
-    optimize_profile_rust_flexible(
-        observed,
-        x,
-        initial_params,
-        shape_type,
-        ascending,
-        "rmse",
-        "auto",
-    )
-}
-
-/// Optimize a single profile with flexible objective selection.
-///
-/// @keywords internal
-#[savvy]
-fn optimize_profile_rust_flexible(
-    observed: NumericSexp,
-    x: NumericSexp,
-    initial_params: NumericSexp,
-    shape_type: &str,
-    ascending: bool,
-    objective_type: &str,
-    algorithm: &str,
-) -> savvy::Result<Sexp> {
-    let _ = algorithm; // accepted for API compatibility; Nelder-Mead with fallback is always used
-    let objective = optimizer::create_objective(objective_type).map_err(savvy::Error::new)?;
-    let fit = optimizer::optimize_with_fallback(
-        observed.as_slice_f64(),
-        x.as_slice_f64(),
-        initial_params.as_slice_f64(),
-        shape_type,
-        ascending,
-        objective,
-    )
-    .map_err(savvy::Error::new)?;
-    reals(&fit.params)
-}
-
 /// Optimize with uncertainty quantification.
 ///
 /// @keywords internal
@@ -371,28 +322,36 @@ fn optimize_with_uncertainty_rust(
     )
     .map_err(savvy::Error::new)?;
     let n = r.params.len();
+    let u = r.uncertainty.as_ref();
     named_list(vec![
         ("params", reals(&r.params)?),
+        ("levels", reals(&[r.levels.0, r.levels.1])?),
         (
             "std_errors",
-            reals(&r.std_errors.clone().unwrap_or_default())?,
+            reals(u.map_or(&[][..], |u| &u.std_errors[..]))?,
         ),
-        ("cov_matrix", nested_matrix_sexp(r.cov_matrix.as_ref(), n)?),
+        (
+            "level_errors",
+            reals(u.map_or(&[][..], |u| &u.level_errors[..]))?,
+        ),
+        (
+            "cov_matrix",
+            nested_matrix_sexp(u.map(|u| &u.cov_matrix), n)?,
+        ),
         (
             "correlations",
-            nested_matrix_sexp(r.correlations.as_ref(), n)?,
+            nested_matrix_sexp(u.map(|u| &u.correlations), n)?,
         ),
         ("converged", logical(r.converged)?),
         ("final_cost", real(r.final_cost)?),
     ])
 }
 
-/// Parametric bootstrap engine.
+/// Bootstrap engine.
 ///
-/// `config` is a named list: shape_type, objective_name, optimizer_name,
-/// n_bootstrap, seed (negative = random), fallback, method
-/// ("parametric", "sieve" or "block"), max_retries, parallel,
-/// ascending (optional, default false).
+/// `config` is a named list: shape_type, objective_name, n_bootstrap, seed
+/// (negative = random), fallback, method ("parametric", "sieve" or "block"),
+/// parallel, ascending (optional, default false).
 ///
 /// @keywords internal
 #[savvy]
@@ -404,12 +363,10 @@ fn bootstrap_engine_rust(
 ) -> savvy::Result<Sexp> {
     let mut shape_type = "sigmoid".to_string();
     let mut objective_name = "rmse".to_string();
-    let mut optimizer_name = "auto".to_string();
     let mut n_bootstrap = 100usize;
     let mut seed = -1i32;
     let mut fallback = true;
     let mut method = "parametric".to_string();
-    let mut max_retries = 3usize;
     let mut parallel = false;
     let mut ascending = false;
 
@@ -438,11 +395,6 @@ fn bootstrap_engine_rust(
                     objective_name = s.to_string();
                 }
             }
-            "optimizer_name" => {
-                if let Ok(s) = <&str>::try_from(value) {
-                    optimizer_name = s.to_string();
-                }
-            }
             "method" => {
                 if let Ok(s) = <&str>::try_from(value) {
                     method = s.to_string();
@@ -456,11 +408,6 @@ fn bootstrap_engine_rust(
             "seed" => {
                 if let Some(v) = int(value) {
                     seed = v;
-                }
-            }
-            "max_retries" => {
-                if let Some(v) = int(value) {
-                    max_retries = v as usize;
                 }
             }
             "fallback" => {
@@ -483,76 +430,51 @@ fn bootstrap_engine_rust(
     }
 
     let seed_opt = if seed < 0 { None } else { Some(seed as u64) };
-    let strategy = if fallback { "auto" } else { "strict" };
-    let (obs, dep, init) = (
+    let resampling = match method.as_str() {
+        "sieve" => uncertainty::Resampling::Sieve { fallback },
+        "block" => uncertainty::Resampling::Block { size: None },
+        _ => uncertainty::Resampling::Parametric,
+    };
+    let res = uncertainty::bootstrap(
         observed.as_slice_f64(),
         depths.as_slice_f64(),
         initial_params.as_slice_f64(),
-    );
-
-    let res = match method.as_str() {
-        "sieve" => uncertainty::sieve_bootstrap(
-            obs,
-            dep,
-            init,
-            &shape_type,
-            ascending,
-            &objective_name,
-            &optimizer_name,
-            n_bootstrap,
-            seed_opt,
-            strategy,
-            max_retries,
-            parallel,
-            fallback,
-        ),
-        "block" => uncertainty::block_bootstrap(
-            obs,
-            dep,
-            init,
-            &shape_type,
-            ascending,
-            &objective_name,
-            &optimizer_name,
-            n_bootstrap,
-            seed_opt,
-            strategy,
-            max_retries,
-            parallel,
-            None,
-        ),
-        _ => uncertainty::parametric_bootstrap(
-            obs,
-            dep,
-            init,
-            &shape_type,
-            ascending,
-            &objective_name,
-            &optimizer_name,
-            n_bootstrap,
-            seed_opt,
-            strategy,
-            max_retries,
-            parallel,
-        ),
-    }
+        &shape_type,
+        ascending,
+        &objective_name,
+        resampling,
+        n_bootstrap,
+        seed_opt,
+        parallel,
+    )
     .map_err(savvy::Error::new)?;
 
-    let n_successful = res.parameter_samples.len() as i32;
+    let n_successful = res.samples.len() as i32;
     let n_failed = res.failed_indices.len() as i32;
 
-    let mut samples = OwnedListSexp::new(res.parameter_samples.len(), false)?;
-    for (i, s) in res.parameter_samples.iter().enumerate() {
-        samples.set_value(i, reals(s)?)?;
+    let mut samples = OwnedListSexp::new(res.samples.len(), false)?;
+    let mut levels = OwnedListSexp::new(res.samples.len(), false)?;
+    for (i, s) in res.samples.iter().enumerate() {
+        samples.set_value(i, reals(&s.params)?)?;
+        levels.set_value(i, reals(&[s.levels.0, s.levels.1])?)?;
     }
+    let column = |f: fn(&uncertainty::BootstrapSample) -> f64| {
+        reals(&res.samples.iter().map(f).collect::<Vec<f64>>())
+    };
+    let (fitted_params, fitted_levels, converged) = match &res.fit {
+        Some(f) => (f.params.clone(), vec![f.levels.0, f.levels.1], f.converged),
+        None => (vec![], vec![], false),
+    };
 
     named_list(vec![
-        ("fitted_params", reals(&res.fitted_params)?),
-        ("success_rate", real(res.success_rate)?),
+        ("fitted_params", reals(&fitted_params)?),
+        ("fitted_levels", reals(&fitted_levels)?),
+        ("converged", logical(converged)?),
         ("parameter_samples", samples.into()),
-        ("rmse_samples", reals(&res.rmse_samples)?),
-        ("r2_samples", reals(&res.r2_samples)?),
-        ("aic_samples", reals(&res.aic_samples)?),
+        ("level_samples", levels.into()),
+        ("rmse_samples", column(|s| s.rmse)?),
+        ("r2_samples", column(|s| s.r2)?),
+        ("aic_samples", column(|s| s.aic)?),
         (
             "failed_indices",
             OwnedIntegerSexp::try_from_slice(&res.failed_indices)?.into(),
@@ -573,7 +495,7 @@ fn bootstrap_engine_rust(
 
 /// Optimize multiple profiles in batch.
 ///
-/// Returns a list: profile_ids, params, rmse_values, converged, errors,
+/// Returns a list: profile_ids, params, levels, rmse_values, converged, errors,
 /// method, summary, failed_count.
 ///
 /// @keywords internal
@@ -616,6 +538,12 @@ fn batch_optimize_profiles_rust(
         plist.set_value(i, v)?;
     }
 
+    let mut levels = OwnedListSexp::new(result.levels.len(), false)?;
+    for (i, l) in result.levels.iter().enumerate() {
+        let (lower, upper) = l.unwrap_or((f64::NAN, f64::NAN));
+        levels.set_value(i, reals(&[lower, upper])?)?;
+    }
+
     let errors: Vec<String> = result
         .errors
         .iter()
@@ -633,6 +561,7 @@ fn batch_optimize_profiles_rust(
     named_list(vec![
         ("profile_ids", reals(&ids)?),
         ("params", plist.into()),
+        ("levels", levels.into()),
         ("rmse_values", reals(&result.rmse_values)?),
         ("converged", conv.into()),
         ("errors", errs.into()),

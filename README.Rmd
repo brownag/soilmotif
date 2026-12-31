@@ -77,6 +77,7 @@ lines(sm_motif(depl_step, c(40, 60)), 1:200, col = "red", lty = 2)
 opt_result <- sm_optim(depl_step, c(40, 60))
 lines(opt_result$fitted, 1:200, col = "blue")
 opt_result$params
+opt_result$levels
 
 legend("topright", c("Input", "Initial", "Optimized"),
        pch = c("+", NA, NA),
@@ -107,8 +108,8 @@ points(clay_spline, 1:200, pch = "+")
 lines(sm_motif(clay_spline, c(25, 100)), 1:200, col = "red", lty = 2)
 opt_result <- sm_optim(clay_spline, c(25, 100))
 lines(opt_result$fitted, 1:200, col = "blue")
-# Display optimized parameters (note: parameters can fall outside typical [0,1] range)
-cat("Optimized Parameters:", opt_result$params, "\n")
+opt_result$params
+opt_result$levels
 
 legend("bottomleft", c("Input", "Initial", "Optimized"),
        pch = c("+", NA, NA),
@@ -116,7 +117,7 @@ legend("bottomleft", c("Input", "Initial", "Optimized"),
        col = c("BLACK","RED","BLUE"))
 ```
 
-In this case we find that the optimized parameters result in a steeper gradient of property increase than was initially guessed with parameters `c(25, 100)`. The optimized curve fits the data more closely with a smoother transition zone centered around 45 cm. Note that the optimized parameters can fall outside the typical [0,1] range for shape parameters--this is expected behavior as the optimization algorithm selects parameter values that best fit the observed data, even if they represent extreme sigmoid transformations.
+In this case we find that the optimized parameters result in a steeper gradient of property increase than was initially guessed with parameters `c(25, 100)`. The transition is centered around 46 cm, and `$levels` holds the fitted clay content above and below it. `sm_optim()` fits these two levels together with the shape parameters, so they do not have to match the smallest and largest observed value.
 
 ## Uncertainty Quantification via Bootstrap
 
@@ -146,10 +147,10 @@ result_param <- sm_optim_bootstrap(
 )
 
 cat("Parametric Bootstrap Results:\n")
-cat("Param 1 (position): ",
+cat("Param 1 (start of transition, cm): ",
     sprintf("%.2f +/- %.2f", result_param$summary$param_mean[1],
                             result_param$summary$param_sd[1]), "\n")
-cat("Param 2 (steepness): ",
+cat("Param 2 (end of transition, cm): ",
     sprintf("%.2f +/- %.2f", result_param$summary$param_mean[2],
                             result_param$summary$param_sd[2]), "\n")
 ```
@@ -172,10 +173,10 @@ result_block <- sm_optim_bootstrap(
 )
 
 cat("Block Bootstrap Results:\n")
-cat("Param 1 (position): ",
+cat("Param 1 (start of transition, cm): ",
     sprintf("%.2f +/- %.2f", result_block$summary$param_mean[1],
                            result_block$summary$param_sd[1]), "\n")
-cat("Param 2 (steepness): ",
+cat("Param 2 (end of transition, cm): ",
     sprintf("%.2f +/- %.2f", result_block$summary$param_mean[2],
                            result_block$summary$param_sd[2]), "\n")
 
@@ -246,7 +247,7 @@ cat("Param 2: ", sprintf("%.2f +/- %.2f", result_sieve$summary$param_mean[2],
 
 ## Rust Backend (High-Performance)
 
-{soilmotif} includes an optional high-performance Rust backend for single-profile and batch optimization. When available, Rust implementations are typically **10-30x faster** than pure R.
+{soilmotif} includes a Rust backend for single-profile, batch and bootstrap fits. With 200 depths, `sm_optim(use_rust = TRUE)` is about 10 to 30 times faster than the R implementation.
 
 ### Usage
 

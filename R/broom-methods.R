@@ -91,7 +91,7 @@ glance.soilmotif_optimization <- function(x, ...) {
 
   # Calculate basic diagnostics
   nobs <- length(observed)
-  npar <- length(params)
+  npar <- if (is.null(x$n_fitted)) length(params) else x$n_fitted # levels included
 
   # RMSE calculation (observed vs fitted)
   rmse <- sqrt(mean((observed - fitted)^2))
@@ -108,7 +108,7 @@ glance.soilmotif_optimization <- function(x, ...) {
   # Covariance matrix information (condition number, determinant)
   cov_condition_number <- NA_real_
   cov_determinant <- NA_real_
-  if (!is.null(x$cov_matrix) && nrow(x$cov_matrix) > 0) {
+  if (!is.null(x$cov_matrix) && all(is.finite(x$cov_matrix))) {
     cov_condition_number <- kappa(x$cov_matrix, exact = TRUE)
     cov_determinant <- det(x$cov_matrix)
   }
@@ -316,7 +316,7 @@ augment.bootstrap_result <- function(x, newdata = NULL, ...) {
     stop("bootstrap result has no observed data; run sm_optim_bootstrap() again")
   }
   depths <- if (is.null(newdata)) x$depths else newdata
-  predictions <- .predict_bootstrap(x, x$observed, x$depths, depths)
+  predictions <- .predict_bootstrap(x, x$depths, depths)
 
   # Calculate prediction intervals
   # Use row-wise quantiles

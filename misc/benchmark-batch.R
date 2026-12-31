@@ -173,21 +173,15 @@ cat("\n=== Correctness Validation ===\n")
 profile_test <- profiles_large[1]
 init_params_test <- list(c(100, 20))
 
-result_batch <- batch_optimize_profiles(
+result_batch <- sm_batch_optimize_profiles(
   profiles = profile_test,
   initial_params_list = init_params_test,
   shape_type = "wetting_front",
   objective_type = "rmse"
 )
 
-result_direct <- optimize_profile_rust_flexible(
-  observed = profile_test[[1]],
-  x = seq_along(profile_test[[1]]),
-  initial_params = init_params_test[[1]],
-  shape_type = "wetting_front",
-  ascending = TRUE,
-  objective_type = "rmse"
-)
+result_direct <- sm_optim(profile_test[[1]], init_params_test[[1]],
+                          FUN = sm_shape_wetting_front, use_rust = TRUE)$params
 
 batch_params <- result_batch$params[[1]]
 param_match <- all(abs(batch_params - result_direct) < 1e-6)

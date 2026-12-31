@@ -9,7 +9,7 @@ sm_batch_get(x, what = "params")
 \arguments{
 \item{x}{batch_result object}
 
-\item{what}{character one of "params", "rmse", "converged", "errors", "failed_ids"}
+\item{what}{character one of "params", "levels", "rmse", "converged", "errors", "failed_ids"}
 }
 \value{
 Extracted component

@@ -13,7 +13,8 @@ sm_motif(
   depths = NULL,
   ylim = .DEFAULT_DEPTH_RANGE,
   as_function = FALSE,
-  scale_method = c("proportional", "anchored")
+  scale_method = c("proportional", "anchored"),
+  levels = range(observed)
 )
 
 sm_optim(
@@ -51,28 +52,39 @@ Must have the same length as observed if provided.}
 \code{"proportional"} (default, preserves natural asymptotes on \code{[0, 1]}) or
 \code{"anchored"} (normalizes evaluated shape to observed min/max).}
 
+\item{levels}{numeric. Lower and upper level that the shape range \code{[0, 1]} is mapped to, by default the
+smallest and largest observed value. Use \code{levels = fit$levels} to redraw a curve fitted by \code{sm_optim()}.}
+
 \item{OPTFUN}{Objective function. Defaults to \code{sm_optim_rmse()}.}
 
 \item{use_rust}{logical. If TRUE, attempt to use high-performance Rust backend (if available). Defaults to FALSE.}
 
 \item{compare}{logical. If TRUE, run both R and Rust implementations and return comparison results. Defaults to FALSE.}
 
-\item{algorithm}{character. Accepted for compatibility: "auto" (default), "nelder_mead", "lbfgs", "particle_swarm", "simulated_annealing" or "newton_cg". The Rust backend always uses Nelder-Mead with a grid search fallback (grid search only, for one parameter).}
+\item{algorithm}{character. Accepted for compatibility: "auto" (default), "nelder_mead", "lbfgs", "particle_swarm", "simulated_annealing" or "newton_cg". The Rust backend uses Nelder-Mead from several starts, and a line search if there is one parameter to find.}
 
-\item{uncertainty_method}{character. Standard errors of the parameters: "none" (default), "hessian" or "fisher" (least squares covariance from second derivatives or from the Jacobian) or "jackknife" (leave one out). Needs \code{use_rust = TRUE}. All three assume independent residuals; for autocorrelated residuals use \code{\link[=sm_optim_bootstrap]{sm_optim_bootstrap()}} with \code{method = "sieve"} or \code{"block"}.}
+\item{uncertainty_method}{character. Standard errors of the parameters: "none" (default), "hessian" or "fisher" (least squares covariance of parameters and levels, from second derivatives or from the Jacobian) or "jackknife" (leave one out). Needs \code{use_rust = TRUE}. The errors of the levels are in \code{level_errors}. All three assume independent residuals; for autocorrelated residuals use \code{\link[=sm_optim_bootstrap]{sm_optim_bootstrap()}} with \code{method = "sieve"} or \code{"block"}.}
 }
 \value{
-numeric vector or function when \code{as_function=TRUE}
+numeric vector or function when \code{as_function=TRUE}. \code{sm_optim()} returns a list with the
+\code{fitted} curve, the shape parameters \code{params}, the lower and upper \code{levels}, and the input data
+and settings of the fit.
 }
 \description{
 Fit a Soil Property Shape Function
 }
 \details{
-sm_optim uses numerical optimization to find the best-fitting parameters for a given
-shape function. It employs Brent's method for single parameters and Nelder-Mead
-for multi-parameter optimization. Parameters are constrained to reasonable ranges
-(shape parameters typically in the range 0 to 1 for single parameters). For wetting_front motifs,
-parameters are automatically sorted after optimization.
+\code{sm_optim()} fits \code{lower + (upper - lower) * shape(depth)}. It searches the shape parameters
+and, for each candidate, solves for the lower and upper level by least squares, so the levels
+can lie inside or outside the observed range. They lie far outside if the transition runs beyond the
+profile, and are then poorly known. \code{upper} is never below \code{lower}: if the data
+run against the direction set by \code{ascending}, the fitted curve is flat, with a warning, and
+\code{converged} is \code{FALSE}. Two cases keep the observed limits as levels: \code{sm_shape_uniform()},
+whose one parameter is the level, and \code{scale_method = "anchored"}.
+
+The search uses Nelder-Mead from \code{params} and from the best of a set of starts over the whole
+profile (Brent's method on 0 to 1 for a single parameter). A custom \code{FUN} is searched from \code{params} only.
+For sigmoid and wetting front shapes the two depths are returned in increasing order.
 
 With \code{use_rust = TRUE} the built-in shapes are fitted by the Rust backend with
 \code{sm_optim_rmse} or \code{sm_optim_ssq} as the objective. A custom \code{FUN} or \code{OPTFUN}, or
@@ -81,9 +93,9 @@ shape arguments other than \code{ascending}, are fitted in R with a warning.
 \section{Parameter Semantics by Motif Type}{
 
 \itemize{
-\item \strong{Uniform:} Single constant value
-\item \strong{Gradational:} c(start_value, end_value); order matters
-\item \strong{Exponential:} c(surface_value, decay_rate); order matters
+\item \strong{Uniform:} Position of the constant between the lowest (0) and highest (1) observed value
+\item \strong{Gradational:} c(start_depth, end_depth); order matters
+\item \strong{Exponential:} c(surface_value, decay_rate); order matters. The surface value has no effect on the curve
 \item \strong{Wetting Front:} c(inflection_start, inflection_end); can be sorted
 \item \strong{Abrupt:} c(discontinuity_depth, transition_width); order matters
 \item \strong{Peak:} c(depth_of_max, width, skewness); order matters
@@ -103,7 +115,10 @@ clay_spline <- inverse.rle(structure(list(lengths = c(19, 8, 5, 3, 1, 2, 1,
 plot(rep(c(0, 50), 100), 1:200, ylim = c(200, 0), type = "n")
 points(clay_spline, 1:200, pch = "+")
 lines(sm_motif(clay_spline, c(40, 60)), 1:200, col = "red", lty = 2)
-lines(sm_optim(clay_spline, c(40,60))$fitted, 1:200, col = "blue")
+fit <- sm_optim(clay_spline, c(40, 60))
+fit$params
+fit$levels
+lines(fit$fitted, 1:200, col = "blue")
 legend("bottomleft", c("Input", "Initial", "Optimized"),
        pch = c("+", NA, NA),
        lty = c(NA, 2, 1),

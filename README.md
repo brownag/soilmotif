@@ -84,7 +84,10 @@ lines(sm_motif(depl_step, c(40, 60)), 1:200, col = "red", lty = 2)
 opt_result <- sm_optim(depl_step, c(40, 60))
 lines(opt_result$fitted, 1:200, col = "blue")
 opt_result$params
-#> [1] 156.6496 156.7814
+#> [1] 156.0442 156.9884
+opt_result$levels
+#>      lower      upper 
+#>  0.2948718 15.0000000
 
 legend("topright", c("Input", "Initial", "Optimized"),
        pch = c("+", NA, NA),
@@ -124,9 +127,11 @@ points(clay_spline, 1:200, pch = "+")
 lines(sm_motif(clay_spline, c(25, 100)), 1:200, col = "red", lty = 2)
 opt_result <- sm_optim(clay_spline, c(25, 100))
 lines(opt_result$fitted, 1:200, col = "blue")
-# Display optimized parameters (note: parameters can fall outside typical [0,1] range)
-cat("Optimized Parameters:", opt_result$params, "\n")
-#> Optimized Parameters: -23.47231 140.3907
+opt_result$params
+#> [1] 25.56350 67.11388
+opt_result$levels
+#>     lower     upper 
+#>  6.364782 44.429095
 
 legend("bottomleft", c("Input", "Initial", "Optimized"),
        pch = c("+", NA, NA),
@@ -138,12 +143,10 @@ legend("bottomleft", c("Input", "Initial", "Optimized"),
 
 In this case we find that the optimized parameters result in a steeper
 gradient of property increase than was initially guessed with parameters
-`c(25, 100)`. The optimized curve fits the data more closely with a
-smoother transition zone centered around 45 cm. Note that the optimized
-parameters can fall outside the typical \[0,1\] range for shape
-parameters--this is expected behavior as the optimization algorithm
-selects parameter values that best fit the observed data, even if they
-represent extreme sigmoid transformations.
+`c(25, 100)`. The transition is centered around 46 cm, and `$levels`
+holds the fitted clay content above and below it. `sm_optim()` fits
+these two levels together with the shape parameters, so they do not have
+to match the smallest and largest observed value.
 
 ## Uncertainty Quantification via Bootstrap
 
@@ -183,14 +186,14 @@ result_param <- sm_optim_bootstrap(
 
 cat("Parametric Bootstrap Results:\n")
 #> Parametric Bootstrap Results:
-cat("Param 1 (position): ",
+cat("Param 1 (start of transition, cm): ",
     sprintf("%.2f +/- %.2f", result_param$summary$param_mean[1],
                             result_param$summary$param_sd[1]), "\n")
-#> Param 1 (position):  -19.70 +/- 5.30
-cat("Param 2 (steepness): ",
+#> Param 1 (start of transition, cm):  25.74 +/- 1.87
+cat("Param 2 (end of transition, cm): ",
     sprintf("%.2f +/- %.2f", result_param$summary$param_mean[2],
                             result_param$summary$param_sd[2]), "\n")
-#> Param 2 (steepness):  148.68 +/- 5.63
+#> Param 2 (end of transition, cm):  67.18 +/- 1.72
 ```
 
 ### Block Bootstrap (Preserves Autocorrelation)
@@ -213,23 +216,23 @@ result_block <- sm_optim_bootstrap(
 
 cat("Block Bootstrap Results:\n")
 #> Block Bootstrap Results:
-cat("Param 1 (position): ",
+cat("Param 1 (start of transition, cm): ",
     sprintf("%.2f +/- %.2f", result_block$summary$param_mean[1],
                            result_block$summary$param_sd[1]), "\n")
-#> Param 1 (position):  -19.64 +/- 16.74
-cat("Param 2 (steepness): ",
+#> Param 1 (start of transition, cm):  25.82 +/- 6.33
+cat("Param 2 (end of transition, cm): ",
     sprintf("%.2f +/- %.2f", result_block$summary$param_mean[2],
                            result_block$summary$param_sd[2]), "\n")
-#> Param 2 (steepness):  148.83 +/- 17.83
+#> Param 2 (end of transition, cm):  66.45 +/- 5.94
 
 # Block bootstrap typically gives wider confidence intervals due to autocorrelation
 cat("\nUncertainty Ratio (Block / Parametric):\n")
 #> 
 #> Uncertainty Ratio (Block / Parametric):
 cat("Param 1:", sprintf("%.2f", result_block$summary$param_sd[1] / result_param$summary$param_sd[1]), "\n")
-#> Param 1: 3.16
+#> Param 1: 3.38
 cat("Param 2:", sprintf("%.2f", result_block$summary$param_sd[2] / result_param$summary$param_sd[2]), "\n")
-#> Param 2: 3.17
+#> Param 2: 3.46
 ```
 
 ### Sieve Bootstrap (AR(1) Modeling)
@@ -269,13 +272,13 @@ result_sieve <- sm_optim_bootstrap(
 cat("Sieve Bootstrap Results (AR(1) data, phi = 0.7):\n")
 #> Sieve Bootstrap Results (AR(1) data, phi = 0.7):
 cat("Estimated AR(1) coefficient: ", sprintf("%.4f", result_sieve$ar1_coef), "\n")
-#> Estimated AR(1) coefficient:  0.9127
+#> Estimated AR(1) coefficient:  0.6589
 cat("Param 1: ", sprintf("%.2f +/- %.2f", result_sieve$summary$param_mean[1],
                                          result_sieve$summary$param_sd[1]), "\n")
-#> Param 1:  18.66 +/- 3.98
+#> Param 1:  26.78 +/- 1.44
 cat("Param 2: ", sprintf("%.2f +/- %.2f", result_sieve$summary$param_mean[2],
                                          result_sieve$summary$param_sd[2]), "\n")
-#> Param 2:  105.31 +/- 3.31
+#> Param 2:  97.90 +/- 1.11
 ```
 
 ### Comparison: Which Method to Use?
@@ -296,9 +299,9 @@ data
 
 ## Rust Backend (High-Performance)
 
-{soilmotif} includes an optional high-performance Rust backend for
-single-profile and batch optimization. When available, Rust
-implementations are typically **10-30x faster** than pure R.
+{soilmotif} includes a Rust backend for single-profile, batch and
+bootstrap fits. With 200 depths, `sm_optim(use_rust = TRUE)` is about 10
+to 30 times faster than the R implementation.
 
 ### Usage
 

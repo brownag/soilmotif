@@ -117,14 +117,106 @@
   stats::approx(fit_depths, values, xout = depths, rule = 2)$y
 }
 
-# Curves of all bootstrap samples on the scale of `observed` (depths x samples)
-.predict_bootstrap <- function(boot, observed, fit_depths, depths) {
+# Curves of all bootstrap samples (depths x samples)
+.predict_bootstrap <- function(boot, fit_depths, depths) {
   settings <- boot$settings
   up <- is.null(settings$ascending) || settings$ascending
   FUN <- .get_shape_function(settings$shape_family)
   curves <- vapply(seq_len(nrow(boot$param_samples)), function(i) {
-    .curve_at(fit_depths, sm_motif(observed, boot$param_samples[i, ], FUN = FUN,
-                                   ascending = up, depths = fit_depths), depths)
+    .curve_at(fit_depths, sm_motif(boot$observed, boot$param_samples[i, ], FUN = FUN,
+                                   ascending = up, depths = fit_depths,
+                                   levels = boot$level_samples[i, ]), depths)
   }, numeric(length(depths)))
   matrix(curves, nrow = length(depths))
+}
+
+# Least-squares lower and upper level for a shape on [0, 1], with upper >= lower.
+# Data that run against the shape give a flat curve at their mean.
+.fit_levels <- function(observed, shape) {
+  dev <- shape - mean(shape)
+  slope <- sum(dev * (observed - mean(observed))) / sum(dev^2)
+  if (!is.finite(slope) || slope <= 0) return(rep(mean(observed), 2))
+  lower <- mean(observed) - slope * mean(shape)
+  c(lower, lower + slope)
+}
+
+# Keep a search where the parameters mean something: ordered depths, positive
+# widths, centers inside the profile. The Rust optimizer does the same.
+.canonical_params <- function(family, p, depths) {
+  lo <- min(depths)
+  hi <- max(depths)
+  width <- hi - lo
+  clamp <- function(v, from, to) pmin(pmax(v, from), to)
+  if (length(p) < 2 && family != "abrupt") return(p)
+  switch(family,
+    gradational = p[1:2] <- clamp(p[1:2], lo, hi),
+    sigmoid = ,
+    wetting_front = {
+      p[1:2] <- sort(p[1:2])
+      p[1:2] <- c(clamp(p[1], lo - width, hi), clamp(p[2], lo, hi + width))
+    },
+    exponential = p[2] <- abs(p[2]),
+    abrupt = ,
+    peak = ,
+    minimax = {
+      centers <- seq(1, min(length(p), 4), by = 2)
+      p[centers] <- clamp(p[centers], lo, hi)
+      widths <- centers[centers < length(p)] + 1
+      floor <- if (family == "abrupt") 0.1 else 1e-6
+      p[widths] <- clamp(abs(p[widths]), floor, max(2 * width, floor))
+    }
+  )
+  p
+}
+
+# Starts that cover the profile, for shapes with several optima (a list of vectors).
+# The Rust optimizer uses the same ones.
+.candidate_starts <- function(family, params, depths) {
+  at <- seq(min(depths), max(depths), length.out = 9)
+  width <- max(depths) - min(depths)
+  pairs <- expand.grid(at, at)
+  ordered <- as.matrix(pairs[pairs[[1]] < pairs[[2]], ])
+  starts <- switch(family,
+    gradational = if (params[1] > params[2]) rbind(ordered, ordered[, 2:1]) else ordered,
+    sigmoid = ,
+    wetting_front = ordered,
+    exponential = cbind(params[1], exp(seq(log(0.01), log(1000), length.out = 30)) / width),
+    abrupt = ,
+    peak = as.matrix(expand.grid(at, width / c(40, 15, 6, 2.5))),
+    minimax = {
+      p <- as.matrix(pairs[pairs[[1]] != pairs[[2]], ])
+      p <- rbind(cbind(p, width / 15), cbind(p, width / 6))
+      p[, c(1, 3, 2, 3)]
+    }
+  )
+  lapply(seq_len(NROW(starts)), function(i) {
+    p <- params
+    p[seq_len(ncol(starts))] <- starts[i, ]
+    p
+  })
+}
+
+# Number of quantities fitted to the data, levels included
+.n_fitted <- function(family, n_params) {
+  switch(family,
+    uniform = 1,
+    exponential = 3, # the surface value cancels against the levels
+    gradational = , wetting_front = , sigmoid = , peak = 4,
+    abrupt = min(n_params, 2) + 2,
+    minimax = 6,
+    n_params + 2
+  )
+}
+
+# TRUE, with a warning, if the data run against the direction of the shape
+.is_flat_fit <- function(observed, levels, family) {
+  flat <- family != "uniform" && levels[2] <= levels[1] &&
+    diff(range(observed)) > 1e-12 * max(abs(observed))
+  if (flat) {
+    warning(warningCondition(
+      paste0("The fitted curve is flat: the data do not follow the shape in this direction. ",
+             "Try the other value of `ascending`."),
+      class = "soilmotif_flat_fit"))
+  }
+  flat
 }

@@ -5,7 +5,8 @@
 #'
 #' @param x A soilmotif optimization result (object of class "soilmotif_optimization")
 #' @param bootstrap_result Optional bootstrap_result object for uncertainty visualization
-#' @param depths Numeric vector of depth values (default: original depths from x)
+#' @param depths Numeric vector of depths for the curve and band (default: original depths from x).
+#'   Observed values are drawn at their own depths
 #' @param xlim Numeric vector of length 2 for x-axis limits (property values)
 #' @param ylim Numeric vector of length 2 for y-axis limits (depth, reversed by default)
 #' @param col Color for the fitted line
@@ -65,7 +66,7 @@ plot.soilmotif_optimization <- function(x, bootstrap_result = NULL,
     xlim <- range(c(observed, fitted), na.rm = TRUE)
     if (!is.null(bootstrap_result) && bootstrap_result$n_successful > 0) {
       # Include bootstrap predictions in range calculation
-      boot_preds <- .predict_bootstrap(bootstrap_result, observed, x$depths, depths)
+      boot_preds <- .predict_bootstrap(bootstrap_result, x$depths, depths)
       if (is.matrix(boot_preds)) {
         xlim <- range(c(xlim, boot_preds), na.rm = TRUE)
       }
@@ -87,7 +88,7 @@ plot.soilmotif_optimization <- function(x, bootstrap_result = NULL,
 
   # Add confidence bands first (behind everything else)
   if (!is.null(bootstrap_result) && bootstrap_result$n_successful > 0) {
-    boot_preds <- .predict_bootstrap(bootstrap_result, observed, x$depths, depths)
+    boot_preds <- .predict_bootstrap(bootstrap_result, x$depths, depths)
 
     if (is.matrix(boot_preds)) {
       # Calculate confidence intervals
@@ -101,10 +102,10 @@ plot.soilmotif_optimization <- function(x, bootstrap_result = NULL,
   }
 
   # Add observed data points
-  points(observed, depths, pch = 16, col = "black")
+  points(observed, x$depths, pch = 16, col = "black")
 
   # Add fitted line
-  lines(fitted, depths, col = col, lwd = 2)
+  lines(.curve_at(x$depths, fitted, depths), depths, col = col, lwd = 2)
 
   # Add legend
   if (!is.null(bootstrap_result) && bootstrap_result$n_successful > 0) {
@@ -141,7 +142,7 @@ sm_extract_plot_data <- function(optimization_result, bootstrap_result = NULL, d
   if (!is.list(optimization_result) || is.null(optimization_result$observed)) {
     stop("Expected object of class 'soilmotif_optimization'")
   }
-  observed <- scale_data <- optimization_result$observed
+  observed <- optimization_result$observed
   fitted <- optimization_result$fitted
   shape_family <- optimization_result$shape_family
   params <- optimization_result$params
@@ -172,7 +173,7 @@ sm_extract_plot_data <- function(optimization_result, bootstrap_result = NULL, d
 
   # Add bootstrap uncertainty if available
   if (!is.null(bootstrap_result) && bootstrap_result$n_successful > 0) {
-    boot_preds <- .predict_bootstrap(bootstrap_result, scale_data, original_depths, depths)
+    boot_preds <- .predict_bootstrap(bootstrap_result, original_depths, depths)
 
     if (is.matrix(boot_preds)) {
       result$ci_lower <- apply(boot_preds, 1, quantile, 0.025, na.rm = TRUE)

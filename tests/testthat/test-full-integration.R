@@ -144,16 +144,15 @@ test_that("Rust backend optimization works end-to-end", {
   cat("\n=== RUST BACKEND TEST 6: Multiple Objectives ===\n")
 
   for (obj_type in c("rmse", "sse", "mae", "r2")) {
-    result <- soilmotif:::optimize_profile_rust_flexible(
-      observed = observed,
-      x = seq_along(observed),
-      initial_params = c(100, 20),
+    batch <- sm_batch_optimize_profiles(
+      profiles = list(observed),
+      initial_params_list = list(c(100, 20)),
       shape_type = "wetting_front",
       ascending = TRUE,
-      objective_type = obj_type,
-      algorithm = "auto"
+      objective_type = obj_type
     )
-    
+    result <- batch$params[[1]]
+
     expect_false(any(is.na(result)), label = sprintf("%s objective should produce valid params", obj_type))
     expect_equal(length(result), 2, label = sprintf("%s objective should return 2 params", obj_type))
     

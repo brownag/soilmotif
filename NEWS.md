@@ -3,9 +3,24 @@
 ## Changes to existing functions
 
 * `sm_optim()` returns a `"soilmotif_optimization"` list. Use `$fitted` and `$params` instead of the vector and `attr(, "par")`. `$fitted` now uses the requested `FUN`.
-* Default fits change for profiles whose minimum is not zero. The shape is now scaled to the minimum and maximum of `observed`; before, the minimum was not added back.
+* Default fits change. `sm_optim()` now also fits the lower and upper level of the curve, returned as `$levels`. Before, the shape was stretched to the observed range (without adding the minimum back), so noise moved the fitted depths. `sm_motif(levels = fit$levels)` redraws a fit. `scale_method = "anchored"` keeps the observed limits.
+* If the data run against `ascending`, the fit is flat, with a warning and `$converged = FALSE`.
+* `sm_optim()` searches from starts over the whole profile, not only from `params`.
 * Renamed arguments: `x`, `X` to `observed`, `params` in `sm_motif()` and `sm_optim()`; `x`, `xlim` to `depth`, `params` in `sm_shape_sigmoid()`; `x`, `y` to `observed`, `predicted` in `sm_optim_rmse()` and `sm_optim_ssq()`. Positional calls still work.
 * `sm_motif()` evaluates the shape at `depths` when they are given, and `sm_optim()` fits at them.
+
+## Changes since earlier development versions
+
+* `sm_optim(use_rust = TRUE)` fits the requested `FUN` and `ascending`, and fits a custom `FUN` or `OPTFUN` in R with a warning. It stops on an unknown `algorithm` or `uncertainty_method`.
+* Standard errors (`"hessian"`, `"fisher"`, `"jackknife"`) include the uncertainty of the levels and match `nls()`. The surface value of `sm_shape_exponential()` has no effect on the curve, so its standard error is `NaN`.
+* `sm_optim_bootstrap()` has `ascending = TRUE` as default, like the shape functions. Refits that do not converge count as failed. The result has `level_samples` and `original_fit`.
+* `glance()` counts the two levels in `npar` and AIC, and so does `sm_fit_motif_auto()`.
+* `sm_batch_optimize_profiles()` returns `levels`, reports `rmse_values` in the units of the data, and `converged` can be `FALSE`.
+* `augment(newdata = )` and `plot(depths = )` interpolate the fitted curve, and hold its end values outside the fitted depths.
+* `sm_prepare()` returns `NA` where no horizon has a value (it was 0 for `"step"`), closes horizons without a bottom depth, and uses `sm_mpspline()` for `"spline"`, without the limit of 1000.
+* `sm_mpspline()$est_dcm` rows stay with their profile and interval.
+* `sm_weathering()` reads input as ppm when a major element is above 100. Mn, P and TiO2 use the right factors.
+* `sm_horizon_boundaries_mahalanobis()` is exported.
 
 ## Rust core from crates.io
 

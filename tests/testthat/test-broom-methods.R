@@ -73,7 +73,7 @@ test_that("glance.soilmotif_optimization works", {
 
   # Check content
   expect_equal(glance_result$nobs, 200)
-  expect_equal(glance_result$npar, 2)
+  expect_equal(glance_result$npar, 4)  # two depths and two levels
   # Other values may be NA for now (placeholder implementation)
 })
 
@@ -256,7 +256,8 @@ test_that("augment(newdata) agrees with the fit for every shape", {
     FUN <- soilmotif:::.get_shape_function(nm)
     set.seed(4)
     obs <- 5 + 35 * FUN(1:200, init[[nm]], ascending = FALSE) + rnorm(200)
-    b <- sm_optim_bootstrap(obs, 1:200, init[[nm]], nm, n_bootstrap = 10, seed = 1)
+    b <- sm_optim_bootstrap(obs, 1:200, init[[nm]], nm, n_bootstrap = 10, seed = 1,
+                            ascending = FALSE)
     for (sc in c("proportional", "anchored")) {
       fit <- sm_optim(obs, init[[nm]], FUN = FUN, ascending = FALSE, scale_method = sc)
       for (at in list(30, c(5, 15, 25), c(10, 30.5, 190))) {

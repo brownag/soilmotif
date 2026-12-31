@@ -31,9 +31,10 @@ test_that("Fisher uncertainty computation works", {
 test_that("Jackknife uncertainty computation works", {
   # Use smaller dataset for jackknife (computational expense)
   # Use noisier data so jackknife can measure variation
-  small_data <- clay_data[1:30]
+  at <- seq(1, 200, by = 7)
 
-  fit <- sm_optim(small_data, true_params, use_rust = TRUE, uncertainty_method = "jackknife")
+  fit <- sm_optim(clay_data[at], true_params, depths = at, use_rust = TRUE,
+                  uncertainty_method = "jackknife")
 
   # Check that uncertainties were computed
   expect_false(is.null(fit$std_errors))
@@ -184,7 +185,8 @@ test_that("sm_optim_bootstrap is repeatable across parametric, sieve, and block 
       method = method,
       n_bootstrap = 8L,
       seed = 42L,
-      parallel = FALSE
+      parallel = FALSE,
+      ascending = FALSE
     )
     b_seq_2 <- sm_optim_bootstrap(
       observed = obs,
@@ -194,7 +196,8 @@ test_that("sm_optim_bootstrap is repeatable across parametric, sieve, and block 
       method = method,
       n_bootstrap = 8L,
       seed = 42L,
-      parallel = FALSE
+      parallel = FALSE,
+      ascending = FALSE
     )
     b_par <- sm_optim_bootstrap(
       observed = obs,
@@ -204,7 +207,8 @@ test_that("sm_optim_bootstrap is repeatable across parametric, sieve, and block 
       method = method,
       n_bootstrap = 8L,
       seed = 42L,
-      parallel = TRUE
+      parallel = TRUE,
+      ascending = FALSE
     )
 
     expect_s3_class(b_seq_1, "bootstrap_result")
@@ -239,7 +243,7 @@ test_that("sm_optim_bootstrap is repeatable across parametric, sieve, and block 
   }
 })
 
-test_that("sm_optim_bootstrap plumbs ascending and preserves FALSE default", {
+test_that("sm_optim_bootstrap plumbs ascending and defaults to TRUE", {
   expect_true(sm_rust_backend_available())
 
   depths <- seq(2, 80, by = 2)
@@ -258,7 +262,7 @@ test_that("sm_optim_bootstrap plumbs ascending and preserves FALSE default", {
     parallel = FALSE,
     ascending = TRUE
   )
-  boot_asc_wrong_dir <- sm_optim_bootstrap(
+  boot_default <- sm_optim_bootstrap(
     observed = obs_asc,
     depths = depths,
     initial_params = c(25, 55),
@@ -270,21 +274,10 @@ test_that("sm_optim_bootstrap plumbs ascending and preserves FALSE default", {
   )
 
   expect_true(boot_asc$settings$ascending)
-  expect_false(boot_asc_wrong_dir$settings$ascending)
+  expect_true(boot_default$settings$ascending)
   expect_lt(mean(boot_asc$rmse_samples), 2.0)
-  expect_gt(mean(boot_asc_wrong_dir$rmse_samples), mean(boot_asc$rmse_samples))
-  expect_false(isTRUE(all.equal(boot_asc$param_samples, boot_asc_wrong_dir$param_samples)))
+  expect_equal(boot_default$param_samples, boot_asc$param_samples)
 
-  boot_desc_default <- sm_optim_bootstrap(
-    observed = obs_desc,
-    depths = depths,
-    initial_params = c(25, 55),
-    shape_family = "wetting_front",
-    method = "parametric",
-    n_bootstrap = 8L,
-    seed = 101L,
-    parallel = FALSE
-  )
   boot_desc_false <- sm_optim_bootstrap(
     observed = obs_desc,
     depths = depths,
@@ -296,8 +289,8 @@ test_that("sm_optim_bootstrap plumbs ascending and preserves FALSE default", {
     parallel = FALSE,
     ascending = FALSE
   )
-  expect_equal(boot_desc_default$param_samples, boot_desc_false$param_samples, tolerance = 1e-12)
-  expect_lt(mean(boot_desc_default$rmse_samples), 2.0)
+  expect_equal(boot_desc_false$n_successful, 8)
+  expect_lt(mean(boot_desc_false$rmse_samples), 2.0)
 
   expect_error(
     sm_optim_bootstrap(obs_asc, depths, c(25, 55), "wetting_front", n_bootstrap = 4L, ascending = NA),
@@ -315,11 +308,11 @@ test_that("standard errors match nls()", {
   obs <- 10 + 30 * plogis(d, 90, 8) + rnorm(200, 0, 1)
   fit <- sm_optim(obs, c(80, 10), FUN = sm_shape_abrupt, use_rust = TRUE,
                   uncertainty_method = "fisher")
-  lo <- min(obs)
-  rng <- diff(range(obs))
-  ref <- stats::nls(obs ~ lo + rng * plogis(d, a, b), start = list(a = 80, b = 10))
-  expect_equal(fit$params, unname(coef(ref)), tolerance = 1e-3)
-  expect_equal(fit$std_errors, unname(sqrt(diag(vcov(ref)))), tolerance = 1e-2)
+  ref <- stats::nls(obs ~ lo + (hi - lo) * plogis(d, a, b),
+                    start = list(a = 80, b = 10, lo = 10, hi = 40))
+  expect_equal(unname(c(fit$params, fit$levels)), unname(coef(ref)), tolerance = 1e-3)
+  expect_equal(unname(c(fit$std_errors, fit$level_errors)), unname(sqrt(diag(vcov(ref)))),
+               tolerance = 1e-2)
 })
 
 test_that("bootstrap reports the fit and bands on the data scale", {
@@ -333,7 +326,6 @@ test_that("bootstrap reports the fit and bands on the data scale", {
     expect_equal(b$original_fit$rmse, sm_optim_rmse(fit$fitted, obs), tolerance = 1e-3)
     a <- augment(b)
     expect_true(all(a$.lower <= a$.upper))
-    expect_true(all(a$.lower >= min(obs) & a$.upper <= max(obs)))
     expect_lt(max(abs(a$.fitted - fit$fitted)), 2)
     p <- sm_prepare_ggplot_data(fit, b)
     expect_equal(p$ci_lower, a$.lower)
@@ -349,7 +341,7 @@ test_that("bootstrap samples vary for every shape", {
     b <- sm_optim_bootstrap(obs, 1:200, init[[nm]], nm, n_bootstrap = 20, seed = 1,
                             ascending = TRUE)
     expect_equal(b$n_successful, 20)
-    if (nm != "minimax") expect_gt(b$original_fit$r2, 0.8)
+    if (nm != "minimax") expect_gt(b$original_fit$r2, 0.8)  # its range is only 0.965 to 1
     expect_true(any(apply(b$param_samples, 2, sd) > 0))
   }
 })
@@ -360,9 +352,9 @@ test_that("jackknife matches leave-one-out refits on the original scale", {
   obs <- 10 + 30 * plogis(d, 90, 12) + rnorm(40)
   fit <- sm_optim(obs, c(80, 10), FUN = sm_shape_abrupt, depths = d, use_rust = TRUE,
                   uncertainty_method = "jackknife")
-  curve <- function(p) min(obs) + diff(range(obs)) * plogis(d, p[1], p[2])
   loo <- vapply(seq_along(d), function(i) {
-    optim(c(90, 12), function(p) sum((curve(p) - obs)[-i]^2),
+    s <- function(p) plogis(d[-i], p[1], p[2])
+    optim(c(90, 12), function(p) sum(resid(lm(obs[-i] ~ s(p)))^2),
           control = list(reltol = 1e-14, maxit = 2000))$par
   }, numeric(2))
   ref <- sqrt(39 / 40 * rowSums((loo - rowMeans(loo))^2))
@@ -376,4 +368,19 @@ test_that("a descending uniform bootstrap keeps the mean", {
   a <- augment(b)
   expect_true(all(a$.lower < mean(obs) & a$.upper > mean(obs)))
   expect_lt(b$original_fit$rmse, sd(obs))
+})
+
+test_that("bootstrap samples are centered on the fit", {
+  set.seed(8)
+  obs <- 10 + 30 * sm_shape_sigmoid(1:100, c(20, 70)) + rnorm(100, 0, 2)
+  fit <- sm_optim(obs, c(20, 70), use_rust = TRUE, uncertainty_method = "fisher")
+  for (m in c("parametric", "sieve", "block")) {
+    b <- sm_optim_bootstrap(obs, 1:100, c(20, 70), "sigmoid", n_bootstrap = 400, seed = 1, method = m)
+    expect_gt(b$n_successful, 390)
+    expect_true(all(abs(colMeans(b$param_samples) - fit$params) < 0.3 * fit$std_errors), label = m)
+    expect_equal(nrow(unique(b$param_samples)), b$n_successful)
+    if (m == "parametric") {
+      expect_equal(apply(b$param_samples, 2, sd), fit$std_errors, tolerance = 0.15)
+    }
+  }
 })

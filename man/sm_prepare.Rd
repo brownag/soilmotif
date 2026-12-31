@@ -45,7 +45,8 @@ may overshoot extreme values.
 }
 
 The step method returns \code{NA} where no horizon has a value; the deepest horizon
-extends to the end of \code{depth_range}.
+extends to the end of \code{depth_range}. A horizon without a bottom depth ends at the
+next horizon, or at the end of \code{depth_range} if it is the deepest.
 
 Input can be data.frames, SoilProfileCollection objects (requires aqp), or CSV file paths.
 Output is a nested list structure: properties -> profile IDs -> numeric vectors.

@@ -16,8 +16,6 @@ SEXP savvy_objective_r2_rust__ffi(SEXP c_arg__x, SEXP c_arg__y);
 SEXP savvy_objective_rmse_rust__ffi(SEXP c_arg__x, SEXP c_arg__y);
 SEXP savvy_objective_sse_rust__ffi(SEXP c_arg__x, SEXP c_arg__y);
 SEXP savvy_objective_weighted_rmse_rust__ffi(SEXP c_arg__observed, SEXP c_arg__predicted, SEXP c_arg__depths, SEXP c_arg__target_depth, SEXP c_arg__weight_factor);
-SEXP savvy_optimize_profile_rust__ffi(SEXP c_arg__observed, SEXP c_arg__x, SEXP c_arg__initial_params, SEXP c_arg__shape_type, SEXP c_arg__ascending);
-SEXP savvy_optimize_profile_rust_flexible__ffi(SEXP c_arg__observed, SEXP c_arg__x, SEXP c_arg__initial_params, SEXP c_arg__shape_type, SEXP c_arg__ascending, SEXP c_arg__objective_type, SEXP c_arg__algorithm);
 SEXP savvy_optimize_with_uncertainty_rust__ffi(SEXP c_arg__observed, SEXP c_arg__x, SEXP c_arg__initial_params, SEXP c_arg__shape_type, SEXP c_arg__ascending, SEXP c_arg__objective_type, SEXP c_arg__uncertainty_method);
 SEXP savvy_recommend_optimizer_rust__ffi(SEXP c_arg__n_params, SEXP c_arg__n_obs, SEXP c_arg__objective_type);
 SEXP savvy_shape_eval_rust__ffi(SEXP c_arg__shape_type, SEXP c_arg__x, SEXP c_arg__params, SEXP c_arg__ascending);

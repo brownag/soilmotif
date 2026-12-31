@@ -197,3 +197,18 @@ test_that("plot_residuals handles edge cases", {
 
   expect_silent(sm_plot_residuals(perfect_fit))
 })
+test_that("plots work at other depths and with depths that are not 1, 2, 3", {
+  pdf(NULL)
+  on.exit(dev.off())
+  d <- seq(5, 200, by = 5)
+  obs <- 10 + 30 * sm_shape_sigmoid(d, c(60, 120)) + rep(c(-1, 1), 20)
+  fit <- sm_optim(obs, c(50, 130), depths = d, use_rust = TRUE)
+  b <- sm_optim_bootstrap(obs, d, c(50, 130), "sigmoid", n_bootstrap = 10, seed = 1)
+  expect_no_error(plot(fit, depths = c(20, 50, 90)))
+  expect_no_error(plot(fit, bootstrap_result = b, depths = 1:150))
+  auto <- sm_fit_motif_auto(obs, models = c("uniform", "wetting_front"), depths = d)
+  expect_equal(auto$best, "wetting_front")
+  plot(auto$fits[[auto$best]], ylim = rev(range(d)))
+  expect_equal(range(par("usr")[3:4]), range(d) + c(-1, 1) * 0.04 * 195)
+  expect_no_error(plot(auto))
+})

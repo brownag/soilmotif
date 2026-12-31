@@ -21,8 +21,10 @@
 #' @return list (S3 class "batch_result") with elements:
 #'   - profile_ids: integer vector of profile indices (0-based)
 #'   - params: list of numeric vectors (NULL for failed profiles)
-#'   - rmse_values: numeric vector of objective values
-#'   - converged: logical vector of convergence flags
+#'   - levels: list of the fitted lower and upper level of each profile
+#'   - rmse_values: numeric vector of objective values, in the units of the data
+#'   - converged: logical vector of convergence flags. FALSE also if the fitted curve is flat because the
+#'     data run against `ascending` (see [sm_optim()])
 #'   - errors: character vector of error messages (NA_character_ for successful)
 #'   - method: character indicating method used (e.g., "Sequential", "Rayon Parallel")
 #'   - summary: character summary string
@@ -88,10 +90,10 @@ sm_batch_optimize_profiles <- function(profiles,
   if (is.null(initial_params_list)) {
     # Use default parameters for shape type
     default_params <- switch(shape_type,
-      uniform = c(0.5),
-      gradational = c(100, 20),
-      exponential = c(100, 20),
-      wetting_front = c(100, 20),
+      uniform = 0.5,
+      gradational = c(20, 100),
+      exponential = c(1, 0.02),
+      wetting_front = c(20, 100),
       abrupt = c(100, 20),
       peak = c(100, 20),
       minimax = c(50, 20, 100, 20),
@@ -229,7 +231,11 @@ print.batch_result <- function(x, ...) {
     cat("\nFailed profiles:\n")
     failed_df <- sm_batch_get_failed(x)
     print(failed_df, row.names = FALSE)
-  } else {
+  }
+  not_converged <- x$profile_ids[!x$converged & x$errors == ""]
+  if (length(not_converged) > 0) {
+    cat("\nNot converged or flat:", not_converged, "\n")
+  } else if (x$failed_count == 0) {
     cat("\nAll profiles converged successfully.\n")
   }
 
@@ -270,7 +276,7 @@ sm_as_summary_table <- function(x, include_params = TRUE) {
 #' Extract component data from batch result
 #'
 #' @param x batch_result object
-#' @param what character one of "params", "rmse", "converged", "errors", "failed_ids"
+#' @param what character one of "params", "levels", "rmse", "converged", "errors", "failed_ids"
 #'
 #' @return Extracted component
 #' @export
@@ -283,6 +289,7 @@ sm_batch_get <- function(x, what = "params") {
 
   switch(what,
     params = x$params,
+    levels = x$levels,
     rmse = x$rmse_values,
     converged = x$converged,
     errors = x$errors,

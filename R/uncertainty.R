@@ -28,10 +28,11 @@
 #' @param max_retries Accepted for compatibility; fits are not retried
 #' @param parallel Logical whether to use parallel processing (default: TRUE)
 #' @param ascending Logical indicating whether the modeled profile increases with depth
-#'   (default: FALSE, unlike the shape functions and `sm_optim()`)
+#'   (default: TRUE, as for the shape functions)
 #'
 #' @return A list with class "bootstrap_result" containing:
 #'   \item{param_samples}{Matrix of parameter samples (n_successful x n_params)}
+#'   \item{level_samples}{Matrix with the lower and upper level of each sample}
 #'   \item{rmse_samples}{Vector of RMSE values for each bootstrap sample}
 #'   \item{r2_samples}{Vector of R-squared values for each bootstrap sample}
 #'   \item{aic_samples}{Vector of AIC values for each bootstrap sample}
@@ -43,11 +44,16 @@
 #'   \item{ar1_sigma2}{AR(1) innovation variance sigma^2 (if sieve method used), or NA.
 #'     Represents the variance of innovations: sigma^2 = gamma_0(1 - phi^2)}
 #'   \item{summary}{List with summary statistics (means, sds, cis)}
-#'   \item{original_fit}{Fit to the original data: params, rmse, r2, aic and converged}
+#'   \item{original_fit}{Fit to the original data: params, levels, rmse, r2, aic and converged}
 #'   \item{observed, depths}{The input data}
 #'   \item{settings}{List with function call settings}
 #'
 #' @details
+#' Each sample is the fitted curve plus resampled residuals, fitted again. The residuals are
+#' centered and scaled by `sqrt(n / (n - p))`, with `p` the number of fitted quantities. Refits that do
+#' not converge count as failed. If the fit to the original data fails or is flat (see [sm_optim()]),
+#' there are no samples, with a warning.
+#'
 #' ## Bootstrap Methods
 #'
 #' **Parametric Bootstrap**: Resamples residuals independently from the fitted model.
@@ -137,7 +143,7 @@ sm_optim_bootstrap <- function(
   strict = FALSE,
   max_retries = 3L,
   parallel = TRUE,
-  ascending = FALSE
+  ascending = TRUE
 ) {
   # Input validation FIRST (before match.arg)
   .validate_bootstrap_inputs(
@@ -193,13 +199,10 @@ sm_optim_bootstrap <- function(
   config <- list(
     shape_type = shape_family_normalized,
     objective_name = objective,
-    optimizer_name = optimizer,
     n_bootstrap = as.integer(n_bootstrap),
     seed = if (is.null(seed)) -1L else as.integer(seed),
     fallback = as.integer(use_fallback),
     method = method_to_use,  # Pass the method to use: "parametric", "sieve", or "block"
-    sieve_threshold = as.integer(sieve_threshold),
-    max_retries = as.integer(max_retries),
     parallel = as.integer(parallel),  # Convert boolean to integer (0 or 1)
     ascending = as.logical(ascending)
   )
@@ -215,8 +218,11 @@ sm_optim_bootstrap <- function(
   # Process the raw Rust result into R-friendly format
   result_list <- .process_bootstrap_result(rust_result, initial_params, n_bootstrap)
   result_list$original_fit <- .bootstrap_original_fit(
-    rust_result$fitted_params, observed, depths, shape_family, ascending
+    rust_result, observed, depths, shape_family, ascending
   )
+  if (result_list$n_successful == 0) {
+    warning("No bootstrap samples: ", rust_result$message, call. = FALSE)
+  }
   result_list$observed <- observed
   result_list$depths <- depths
 
@@ -382,6 +388,9 @@ sm_optim_bootstrap <- function(
     matrix(NA_real_, nrow = 0, ncol = length(initial_params))
   }
   
+  level_samples <- matrix(as.numeric(unlist(rust_result$level_samples)), ncol = 2, byrow = TRUE,
+                          dimnames = list(NULL, c("lower", "upper")))
+
   # DIAGNOSTIC: Validate bootstrap parameter samples for data corruption
   if (n_successful > 0 && nrow(param_samples) > 0) {
     # Check for degenerate cases that indicate Rust FFI corruption or optimization failure
@@ -396,7 +405,7 @@ sm_optim_bootstrap <- function(
     
     # If ANY parameter has zero variance across bootstrap samples, warn about corruption
     zero_variance_params <- which(sapply(param_stats, function(x) x$n_unique == 1 && x$n_nan == 0))
-    if (length(zero_variance_params) > 0) {
+    if (length(zero_variance_params) == ncol(param_samples)) {
       warning(
         "Bootstrap parameter samples appear corrupted or degenerate: parameters ",
         paste(zero_variance_params, collapse = ", "),
@@ -445,6 +454,7 @@ sm_optim_bootstrap <- function(
 
   list(
     param_samples = param_samples,
+    level_samples = level_samples,
     rmse_samples = rmse_samples,
     r2_samples = r2_samples,
     aic_samples = aic_samples,
@@ -458,21 +468,24 @@ sm_optim_bootstrap <- function(
 }
 
 # Diagnostics of the fit to the original data, with the AIC the samples use
-.bootstrap_original_fit <- function(params, observed, depths, shape_family, ascending) {
+.bootstrap_original_fit <- function(rust_result, observed, depths, shape_family, ascending) {
+  params <- rust_result$fitted_params
   if (length(params) == 0) {
-    return(list(params = NULL, rmse = NA_real_, r2 = NA_real_, aic = NA_real_,
+    return(list(params = NULL, levels = NULL, rmse = NA_real_, r2 = NA_real_, aic = NA_real_,
                 converged = FALSE))
   }
+  levels <- stats::setNames(rust_result$fitted_levels, c("lower", "upper"))
   fitted <- sm_motif(observed, params, FUN = .get_shape_function(shape_family),
-                     ascending = ascending, depths = depths)
+                     ascending = ascending, depths = depths, levels = levels)
   sse <- sum((observed - fitted)^2)
   n <- length(observed)
   list(
     params = params,
+    levels = levels,
     rmse = sqrt(sse / n),
     r2 = 1 - sse / sum((observed - mean(observed))^2),
-    aic = n * (1 + log(2 * pi * sse / n)) + 2 * length(params),
-    converged = TRUE
+    aic = n * (1 + log(2 * pi * sse / n)) + 2 * .n_fitted(shape_family, length(params)),
+    converged = rust_result$converged
   )
 }
 

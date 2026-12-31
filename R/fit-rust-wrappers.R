@@ -185,55 +185,6 @@ shape_eval_rust <- function(shape_type, x, params, ascending = TRUE) {
   })
 }
 
-#' Optimize with pluggable objective function (Rust backend)
-#'
-#' @param observed numeric. Observed data vector
-#' @param x numeric. Depth/position vector (typically 1..200)
-#' @param initial_params numeric. Initial shape function parameters
-#' @param shape_type character. Name of shape function ("uniform", "gradational", etc.)
-#' @param ascending logical. Direction flag (TRUE = increasing, FALSE = decreasing)
-#' @param objective_type character. Objective function ("rmse", "sse", "mae", "r2")
-#' @param algorithm character. Optimization algorithm to use. Options:
-#'   \itemize{
-#'     \item \code{"auto"} (default): Automatically select based on problem characteristics
-#'     \item \code{"nelder_mead"}: Nelder-Mead simplex (gradient-free, robust)
-#'     \item \code{"lbfgs"}: L-BFGS quasi-Newton (gradient-based, fast for smooth problems)
-#'     \item \code{"particle_swarm"} or \code{"pso"}: Particle Swarm Optimization (population-based global search)
-#'     \item \code{"simulated_annealing"} or \code{"sa"}: Simulated Annealing (probabilistic, escapes local minima)
-#'     \item \code{"newton_cg"}: Newton-CG (uses gradient + Hessian, very fast for smooth problems)
-#'   }
-#'
-#' @return numeric vector of optimized parameters
-#' @keywords internal
-#' @examples
-#' \dontrun{
-#'   observed <- c(rep(10, 50), seq(10, 40, length.out=100), rep(40, 50))
-#'   x <- 1:200
-#'   params <- c(100, 20)
-#'   result <- optimize_profile_rust_flexible(observed, x, params, 
-#'                                             "wetting_front", TRUE, "rmse")
-#' }
-optimize_profile_rust_flexible <- function(observed, x, initial_params,
-                                           shape_type = "sigmoid",
-                                           ascending = TRUE,
-                                           objective_type = "rmse",
-                                           algorithm = "auto") {
-  if (!sm_rust_backend_available()) {
-    stop("Rust backend not available")
-  }
-
-  # Map sigmoid to wetting_front for Rust backend
-  rust_shape_type <- if (shape_type == "sigmoid") "wetting_front" else shape_type
-
-  as.numeric(.Call(savvy_optimize_profile_rust_flexible__impl, as.numeric(observed),
-                   as.numeric(x),
-                   as.numeric(initial_params),
-                   as.character(rust_shape_type),
-                   as.logical(ascending),
-                   as.character(objective_type),
-                   as.character(algorithm)))
-}
-
 #' Compare R and Rust implementations side-by-side
 #'
 #' Runs the same optimization with both R and Rust backends and compares results.
@@ -517,34 +468,6 @@ recommend_optimizer_rust <- function(n_params, n_obs, objective_type) {
   }, error = function(e) {
     warning("Rust algorithm recommendation failed: ", e$message)
     if (n_params <= 3) "nelder_mead" else "particle_swarm"
-  })
-}
-
-#' Optimize single profile via Rust backend
-#'
-#' @param observed numeric vector of observed values
-#' @param x numeric vector of depths
-#' @param initial_params numeric vector of initial parameters
-#' @param shape_type character name of shape function
-#' @param ascending logical direction flag
-#'
-#' @return numeric vector of optimized parameters
-#' @keywords internal
-optimize_profile_rust <- function(observed, x, initial_params, shape_type, ascending) {
-  if (!sm_rust_backend_available()) {
-    stop("Rust backend not available for optimize_profile_rust")
-  }
-
-  tryCatch({
-    .Call(savvy_optimize_profile_rust__impl, as.numeric(observed),
-          as.numeric(x),
-          as.numeric(initial_params),
-          as.character(shape_type),
-          as.logical(ascending))
-  }, error = function(e) {
-    warning("Rust single profile optimization failed: ", e$message,
-            "; returning initial parameters")
-    initial_params
   })
 }
 

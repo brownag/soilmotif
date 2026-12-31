@@ -231,3 +231,16 @@ test_that("spline values are not cut at 1000, and an open last horizon is extend
   d$bottom[3] <- NA
   expect_equal(sm_prepare(d, "v")$v[["1"]], rep(c(1, 2, 3), c(20, 30, 150)))
 })
+
+test_that("a horizon without a bottom depth works for every method", {
+  d <- data.frame(id = 1, top = c(0, 20, 50), bottom = c(20, NA, NA), v = 1:3)
+  closed <- transform(d, bottom = c(20, 50, 200))
+  two <- d[1:2, ]
+  for (m in c("step", "linear", "spline")) {
+    expect_equal(sm_prepare(d, "v", method = m), sm_prepare(closed, "v", method = m))
+    r <- expect_no_warning(sm_prepare(two, "v", method = m))$v[["1"]]
+    expect_equal(r[c(1, 200)], c(1, 2), tolerance = 0.25)
+  }
+  below <- sm_prepare(d, "v", method = "linear", depth_range = c(1, 40))$v[["1"]]
+  expect_true(all(is.finite(below)))
+})

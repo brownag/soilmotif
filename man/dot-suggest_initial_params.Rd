@@ -4,12 +4,14 @@
 \alias{.suggest_initial_params}
 \title{Suggest Initial Parameters for Motif Fitting}
 \usage{
-.suggest_initial_params(x, motif_type = "exponential")
+.suggest_initial_params(x, motif_type = "exponential", depths = seq_along(x))
 }
 \arguments{
 \item{x}{numeric. Vector of soil property values.}
 
 \item{motif_type}{character. Type of motif: "uniform", "gradational", "exponential", "wetting_front", "abrupt", "peak", "minimax".}
+
+\item{depths}{numeric. Depths of the values.}
 }
 \value{
 numeric vector of initial parameters.

@@ -99,6 +99,9 @@ sm_fit_motif_auto <- function(x,
       stop("No valid models specified")
   }
 
+  depths <- list(...)$depths
+  if (is.null(depths)) depths <- seq_along(x)
+
   # Fit each model
   fits <- list()
   stats <- data.frame(
@@ -113,16 +116,20 @@ sm_fit_motif_auto <- function(x,
   for (model_name in models_to_fit) {
     tryCatch({
       # Get initial parameters
-      initial_par <- .suggest_initial_params(x, model_name)
+      initial_par <- .suggest_initial_params(x, model_name, depths)
 
       # Get shape function
       shape_fun <- get(paste0("sm_shape_", model_name))
 
       # Fit
-      fit_result <- sm_optim(x, initial_par, FUN = shape_fun, ...)
+      # a shape that runs against the data ranks low; no need to warn for each
+      fit_result <- withCallingHandlers(
+        sm_optim(x, initial_par, FUN = shape_fun, ...),
+        soilmotif_flat_fit = function(w) invokeRestart("muffleWarning")
+      )
 
       # Calculate statistics
-      fit_stats <- .calc_fit_stats(x, fit_result$fitted, length(fit_result$params))
+      fit_stats <- .calc_fit_stats(x, fit_result$fitted, fit_result$n_fitted)
 
       fits[[model_name]] <- fit_result
       stats <- rbind(stats, data.frame(
@@ -192,7 +199,7 @@ plot.fit_motif_auto <- function(x, ...) {
   # Panel 1: Best fit overlaid on data
   best_name <- x$best
   best_fit <- x$fits[[best_name]]
-  depth <- seq(1, x$input_length)
+  depth <- best_fit$depths
 
   plot(best_fit, depths = depth, ylim = c(max(depth), min(depth)),
        col = "blue", lwd = 2,
