@@ -85,11 +85,11 @@ data <- data.frame(
 )
 
 # Classify into 3 fuzzy horizons
-fuzzy_result <- horizon_classify_fuzzy(data, n_horizons = 3, m = 2.0)
+fuzzy_result <- sm_horizon_classify_fuzzy(data, n_horizons = 3, m = 2.0)
 print(fuzzy_result)
 
 # Softer boundaries with higher fuzziness
-fuzzy_soft <- horizon_classify_fuzzy(data, n_horizons = 3, m = 3.0)
+fuzzy_soft <- sm_horizon_classify_fuzzy(data, n_horizons = 3, m = 3.0)
 summary(fuzzy_soft)
 }
 }
