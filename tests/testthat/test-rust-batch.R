@@ -316,6 +316,7 @@ test_that("sm_fit_batch_profiles() fits at the depth column", {
   p <- data.frame(depth = d, property = 10 + 30 * sm_shape_sigmoid(d, c(60, 120)))
   fit <- sm_fit_batch_profiles(list(p, p))
   expect_equal(fit$params[[1]], c(60, 120), tolerance = 1e-3)
+  expect_no_error(sm_fit_batch_profiles(list(p, transform(p, depth = as.integer(depth)))))
   p2 <- transform(p, depth = depth + 1)
   expect_error(sm_fit_batch_profiles(list(p, p2)), "same depths")
 })

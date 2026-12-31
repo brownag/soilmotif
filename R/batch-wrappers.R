@@ -331,7 +331,7 @@ sm_fit_batch_profiles <- function(profile_data,
       df$property
     })
     depths <- profile_data[[1]]$depth
-    if (!all(vapply(profile_data, function(df) identical(df$depth, depths), logical(1)))) {
+    if (!all(vapply(profile_data, function(df) isTRUE(all.equal(df$depth, depths)), logical(1)))) {
       stop("all profiles must have the same depths")
     }
     if (is.null(x)) x <- depths

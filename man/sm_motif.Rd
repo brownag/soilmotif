@@ -85,7 +85,8 @@ run against the direction set by \code{ascending}, the fitted curve is flat, wit
 whose one parameter is the level, and \code{scale_method = "anchored"}.
 
 The search uses Nelder-Mead from \code{params} and from the best of a set of starts over the whole
-profile (Brent's method on 0 to 1 for a single parameter). A custom \code{FUN} is searched from \code{params} only.
+profile (for a single parameter: Brent's method on 0 to 1, or all depths for
+\code{sm_shape_abrupt()}). The width of \code{sm_shape_abrupt()} is not fitted below 0.1. A custom \code{FUN} is searched from \code{params} only.
 For sigmoid, wetting front and gradational shapes the two depths are returned in increasing
 order, and only \code{ascending} sets the direction.
 

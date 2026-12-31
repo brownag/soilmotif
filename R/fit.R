@@ -322,7 +322,11 @@ sm_optim_r_impl <- function(observed, params, ...,
   anchored <- scale_method == "anchored"
   # "uniform" fits a level between the observed limits; "anchored" keeps those limits
   fixed_levels <- anchored || family == "uniform"
+  # parameters that a built-in shape does not use keep their value
+  used <- switch(family, uniform = 1, minimax = 4, sigmoid = , wetting_front = , gradational = ,
+                 exponential = , abrupt = , peak = 2, length(params))
   evaluate <- function(p, levels = NULL) {
+    p <- c(utils::head(p, used), utils::tail(params, -used))
     p <- .canonical_params(family, p, depth_vector)
     if (fixed_levels) {
       levels <- range(observed)
@@ -351,8 +355,8 @@ sm_optim_r_impl <- function(observed, params, ...,
     fit <- stats::optim(params, cost, method = "Brent", lower = 0, upper = 1)
   } else {
     others <- .candidate_starts(family, params, depth_vector)
-    others <- others[order(vapply(others, cost, numeric(1)))]
-    fits <- lapply(utils::head(others, 3), function(p) {
+    others <- .best_starts(others, vapply(others, cost, numeric(1)), family, depth_vector)
+    fits <- lapply(others, function(p) {
       # small first steps for a narrow transition; optim() starts with steps of 0.1 from 0
       step <- if (family %in% c("sigmoid", "wetting_front", "gradational")) {
         2.5 * (p[2] - p[1])
@@ -426,7 +430,8 @@ sm_optim_r_impl <- function(observed, params, ...,
 #' whose one parameter is the level, and `scale_method = "anchored"`.
 #'
 #' The search uses Nelder-Mead from `params` and from the best of a set of starts over the whole
-#' profile (Brent's method on 0 to 1 for a single parameter). A custom `FUN` is searched from `params` only.
+#' profile (for a single parameter: Brent's method on 0 to 1, or all depths for
+#' `sm_shape_abrupt()`). The width of `sm_shape_abrupt()` is not fitted below 0.1. A custom `FUN` is searched from `params` only.
 #' For sigmoid, wetting front and gradational shapes the two depths are returned in increasing
 #' order, and only `ascending` sets the direction.
 #'

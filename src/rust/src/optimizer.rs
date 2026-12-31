@@ -330,13 +330,14 @@ impl<'a> Profile<'a> {
                 p[1] = reflect(p[1].abs(), from, to);
             }
             ("abrupt", 1) => p[0] = reflect(p[0], lo, hi),
-            ("abrupt" | "peak" | "minimax", n @ 2..) => {
+            ("abrupt" | "peak" | "minimax", 2..) => {
+                let used = if self.shape_type == "minimax" { 4 } else { 2 };
                 let floor = if self.shape_type == "abrupt" {
                     0.1
                 } else {
                     1e-6
                 };
-                for (i, v) in p.iter_mut().take(n.min(4)).enumerate() {
+                for (i, v) in p.iter_mut().take(used).enumerate() {
                     *v = if i % 2 == 0 {
                         reflect(*v, lo, hi)
                     } else {
@@ -546,8 +547,10 @@ impl<'a> Profile<'a> {
                 }
             }
             "abrupt" | "peak" => {
-                for i in 0..at.len() {
-                    out.extend(widths.iter().map(|&w| vec![at[i], w]));
+                // a thin layer shows only from a center close to it
+                let between = (1..24).map(|k| lo + width * k as f64 / 24.0);
+                for center in at.into_iter().chain(between) {
+                    out.extend(widths.iter().map(|&w| vec![center, w]));
                 }
             }
             "minimax" => {
@@ -567,6 +570,34 @@ impl<'a> Profile<'a> {
             p.extend(start.iter().skip(used));
         }
         out
+    }
+
+    /// The best candidates that differ: the best one for each width of a single
+    /// layer, else the best three from different parts of the profile
+    fn best_candidates(&self, start: &[f64]) -> Vec<Vec<f64>> {
+        let tenth = (self.x_range.1 - self.x_range.0) / 10.0;
+        let (at, apart, most): (&[usize], f64, usize) = match self.shape_type {
+            "minimax" => (&[0, 2], tenth, 3),
+            "abrupt" | "peak" => (&[1], 0.0, 4),
+            _ => (&[0, 1], tenth, 3),
+        };
+        let mut all: Vec<(f64, Vec<f64>)> = self
+            .candidates(start)
+            .into_iter()
+            .map(|p| (self.cost_of(&p), p))
+            .collect();
+        all.sort_by(|a, b| a.0.total_cmp(&b.0));
+        let mut chosen: Vec<Vec<f64>> = Vec::new();
+        for (_, p) in all {
+            let is_new = |q: &Vec<f64>| at.iter().any(|&k| (p[k] - q[k]).abs() > apart);
+            if chosen.iter().all(is_new) {
+                chosen.push(p);
+                if chosen.len() == most {
+                    break;
+                }
+            }
+        }
+        chosen
     }
 
     /// Best shape parameters: near `start` only, or over the whole profile
@@ -603,13 +634,7 @@ impl<'a> Profile<'a> {
             _ => {
                 let mut starts = vec![start.to_vec()];
                 if whole_profile {
-                    let mut others: Vec<(f64, Vec<f64>)> = self
-                        .candidates(start)
-                        .into_iter()
-                        .map(|p| (self.cost_of(&p), p))
-                        .collect();
-                    others.sort_by(|a, b| a.0.total_cmp(&b.0));
-                    starts.extend(others.into_iter().take(3).map(|c| c.1));
+                    starts.extend(self.best_candidates(start));
                 }
                 let mut best: Option<(f64, Vec<f64>, bool)> = None;
                 let ramp = matches!(self.shape_type, "gradational" | "wetting_front");
@@ -648,6 +673,14 @@ impl<'a> Profile<'a> {
             levels = (l[0], l[1]);
             fitted = curve(&self.shape(p)?, levels);
         }
+        // parameters that the shape does not use keep their value
+        let used = match self.shape_type {
+            "uniform" => 1,
+            "minimax" => 4,
+            _ => 2,
+        }
+        .min(params.len());
+        params[used..].copy_from_slice(&start[used..]);
         let final_cost = self.objective.cost(self.observed, &fitted, self.x);
         let varies = self.spread > 1e-12 * self.y_range.0.abs().max(self.y_range.1.abs());
         let (low, high) = value_range(&fitted);
@@ -1065,6 +1098,23 @@ mod tests {
                     f.params
                 );
             }
+        }
+    }
+
+    #[test]
+    fn a_thin_layer_is_found() {
+        let x: Vec<f64> = (1..=150).map(f64::from).collect();
+        let y: Vec<f64> = (0..150)
+            .map(|i| match i {
+                0..=64 => 20.0,
+                65..=74 => 8.0,
+                _ => 24.0,
+            })
+            .collect();
+        for start in [[75.0, 20.0, 0.0], [70.0, 15.0, 0.0], [20.0, 5.0, 0.0]] {
+            let f = fit_shape(&y, &x, &start, "peak", false, rmse_objective()).unwrap();
+            assert!((f.params[0] - 70.1).abs() < 0.5, "{start:?} {:?}", f.params);
+            assert_eq!(f.params[2], 0.0);
         }
     }
 

@@ -247,7 +247,7 @@ cat("Param 2: ", sprintf("%.2f +/- %.2f", result_sieve$summary$param_mean[2],
 
 ## Rust Backend (High-Performance)
 
-{soilmotif} includes a Rust backend for single-profile, batch and bootstrap fits. `sm_optim(use_rust = TRUE)` fits a sigmoid to 200 depths in about 0.7 ms, against about 36 ms in R.
+{soilmotif} includes a Rust backend for single-profile, batch and bootstrap fits. `sm_optim(use_rust = TRUE)` fits a sigmoid to 200 depths in about 0.8 ms, against about 38 ms in R.
 
 ### Usage
 

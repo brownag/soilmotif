@@ -169,7 +169,7 @@
     abrupt = ,
     peak = ,
     minimax = {
-      centers <- seq(1, min(length(p), 4), by = 2)
+      centers <- seq(1, min(length(p), if (family == "minimax") 4 else 2), by = 2)
       p[centers] <- reflect(p[centers], lo, hi)
       widths <- centers[centers < length(p)] + 1
       floor <- if (family == "abrupt") 0.1 else 1e-6
@@ -192,8 +192,9 @@
     sigmoid = ,
     wetting_front = ordered,
     exponential = cbind(params[1], exp(seq(log(0.01), log(1000), length.out = 30)) / width),
+    # a thin layer shows only from a center close to it
     abrupt = ,
-    peak = as.matrix(expand.grid(at, width / c(40, 15, 6, 2.5))),
+    peak = as.matrix(expand.grid(c(at, min(depths) + width * 1:23 / 24), width / c(40, 15, 6, 2.5))),
     minimax = {
       p <- as.matrix(pairs[pairs[[1]] != pairs[[2]], ])
       p <- rbind(cbind(p, width / 15), cbind(p, width / 6))
@@ -243,4 +244,20 @@
          "Got lengths ", length(depths), " and ", length(observed), ".")
   }
   depths
+}
+
+# The cheapest starts that differ: the best one for each width of a single layer, else the
+# best three from different parts of the profile
+.best_starts <- function(starts, costs, family, depths) {
+  one_layer <- family %in% c("abrupt", "peak")
+  at <- if (one_layer) 2 else if (family == "minimax") c(1, 3) else 1:2
+  apart <- if (one_layer) 0 else diff(range(depths)) / 10
+  chosen <- list()
+  for (p in starts[order(costs)]) {
+    if (all(vapply(chosen, function(q) any(abs(p[at] - q[at]) > apart), logical(1)))) {
+      chosen <- c(chosen, list(p))
+      if (!one_layer && length(chosen) == 3) break
+    }
+  }
+  chosen
 }

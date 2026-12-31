@@ -249,3 +249,14 @@ test_that("missing values and anchored fits against the data are reported", {
   expect_warning(fit <- sm_optim(obs, c(10, 50), scale_method = "anchored"), "ascending")
   expect_false(fit$converged)
 })
+
+test_that("a thin layer in the middle of a profile is found", {
+  obs <- rep(c(20, 8, 24), c(65, 10, 75))
+  for (rust in c(FALSE, TRUE)) {
+    for (start in list(c(75, 20, 0), c(70, 15, 0), c(20, 5, 0))) {
+      fit <- sm_optim(obs, start, FUN = sm_shape_peak, ascending = FALSE, use_rust = rust)
+      expect_equal(fit$params[1], 70.1, tolerance = 0.01)
+      expect_equal(fit$params[3], 0)
+    }
+  }
+})

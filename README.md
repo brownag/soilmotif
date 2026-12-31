@@ -301,7 +301,7 @@ data
 
 {soilmotif} includes a Rust backend for single-profile, batch and
 bootstrap fits. `sm_optim(use_rust = TRUE)` fits a sigmoid to 200 depths
-in about 0.7 ms, against about 36 ms in R.
+in about 0.8 ms, against about 38 ms in R.
 
 ### Usage
 
