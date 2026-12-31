@@ -74,7 +74,7 @@ Rscript bootstrap_methods_comparison.R
 ### Confidence Intervals
 - **[CI Lower, CI Upper]** define the 95% confidence interval
 - **Block bootstrap** intervals are typically 2-3x wider than parametric
-- **Narrower intervals** don't necessarily mean better—they may underestimate real uncertainty
+- **Narrower intervals** don't necessarily mean better -- they may underestimate real uncertainty
 
 ### Fitted Curves with Confidence Bands
 - **Data points** show observed values
@@ -136,7 +136,7 @@ Success rate: 100/100
 
 ### Script takes too long
 - Reduce `n_bootstrap` from 100 to 50
-- The bottleneck is the `bootstrap_methods_comparison.R` script (3 methods × 100 iterations)
+- The bottleneck is the `bootstrap_methods_comparison.R` script (3 methods x 100 iterations)
 
 ### Plots look strange
 - Ensure you're using the correct `initial_params` for your data
@@ -160,5 +160,4 @@ Success rate: 100/100
 ## See Also
 
 - `README.md` - Main package README with bootstrap theory
-- `.github/BLOCK-BOOTSTRAP-IMPLEMENTATION.md` - Detailed technical documentation
 - `?sm_optim_bootstrap` - R function documentation

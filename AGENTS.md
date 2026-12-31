@@ -25,7 +25,7 @@ R package for fitting and analyzing soil depth functions. User-facing R API (`sm
 * `tests/testthat/` testthat edition 3; `vignettes/`; `README.Rmd` is the source of `README.md`.
 
 ## Code Style & Patterns
-* User functions `sm_*()`; internal R helpers `.helper_name()`; Rust wrappers `*_rust()`. See `.github/docs/implementation-guides/naming-conventions.md`.
+* User functions `sm_*()`; internal R helpers `.helper_name()`; Rust wrappers `*_rust()`.
 * Roxygen2 comments in `R/` are the source of truth for docs; examples must run and be ASCII.
 * Default depth axis is 1-200 cm; call `sm_prepare()` before optimization. Changing depth defaults needs test, example and vignette updates (`grep -r "c(1, 200)" tests/`).
 
@@ -46,8 +46,3 @@ R package for fitting and analyzing soil depth functions. User-facing R API (`sm
 ### Never
 * Hand-edit generated files (`man/*.Rd`, `NAMESPACE`, `R/000-wrappers.R`, `src/init.c`, `src/rust/api.h`, `src/rust/vendor.tar.xz`).
 * Hand-edit `src/rust/Cargo.lock`. Change it only through cargo.
-
-## Secondary Documentation Index
-* `.github/docs/` technical reference: `build-and-deployment/`, `feature-guides/`, `implementation-guides/`, `quick-references/`, `troubleshooting/` (start with `ffi-debugging.md`).
-* `.github/prompts/0.1.0/00-index.md` implementation roadmap.
-* `.github/README.md` directory guide; `.github/archived/` history.
