@@ -3,7 +3,6 @@ TARGET = @TARGET@
 PROFILE = @PROFILE@
 FEATURE_FLAGS = @FEATURE_FLAGS@
 OFFLINE_FLAGS = @OFFLINE_FLAGS@
-RUST_WORKSPACE = @RUST_WORKSPACE@
 
 # Add flags if necessary
 RUSTFLAGS = 
@@ -34,13 +33,13 @@ $(STATLIB):
 	  export CFLAGS="$(CFLAGS)" && \
 	  export RUSTFLAGS="$(RUSTFLAGS)" && \
 	  echo "cargo build --target $(TARGET) --lib --profile $(PROFILE) $(FEATURE_FLAGS) --locked $(OFFLINE_FLAGS) -j 2" && \
-	  cd ./rust/$(RUST_WORKSPACE) && cargo build --target $(TARGET) --lib --profile $(PROFILE) $(FEATURE_FLAGS) --locked $(OFFLINE_FLAGS) -j 2 --manifest-path Cargo.toml -p soilmotif-r --target-dir $(TARGET_DIR)
+	  cd ./rust && cargo build --target $(TARGET) --lib --profile $(PROFILE) $(FEATURE_FLAGS) --locked $(OFFLINE_FLAGS) -j 2 --manifest-path Cargo.toml -p soilmotif-r --target-dir $(TARGET_DIR)
 
 clean_intermediate: $(SHLIB)
 	rm -f $(STATLIB)
-	rm -Rf ./rust/target ./rust/cargo-home ./rust/vendor ./rust/.cargo ./rust/ffi/.cargo
+	rm -Rf ./rust/target ./rust/cargo-home ./rust/vendor ./rust/.cargo
 
 clean:
-	rm -Rf $(SHLIB) $(OBJECTS) $(STATLIB) ./rust/target ./rust/cargo-home ./rust/vendor ./rust/.cargo ./rust/ffi/.cargo
+	rm -Rf $(SHLIB) $(OBJECTS) $(STATLIB) ./rust/target ./rust/cargo-home ./rust/vendor ./rust/.cargo
 
 .PHONY: all clean_intermediate clean

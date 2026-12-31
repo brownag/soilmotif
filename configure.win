@@ -34,14 +34,6 @@ fi
 # the savvy bindings live behind the `ffi` feature of soilmotif-r
 FEATURES="${SAVVY_FEATURES:-ffi}"
 FEATURE_FLAGS="--features '${FEATURES}'"
-RUST_WORKSPACE=.
-VENDOR_CONFIG=arrow-config.toml
-case "$FEATURES" in
-  ffi|rayon-support|ffi,rayon-support|rayon-support,ffi|ffi\ rayon-support|rayon-support\ ffi)
-    RUST_WORKSPACE=ffi
-    VENDOR_CONFIG=ffi-config.toml
-    ;;
-esac
 
 # cf. https://github.com/apache/sedona-db/pull/1137
 CC="$("${R_HOME}/bin/R" CMD config CC)"
@@ -59,9 +51,9 @@ echo "using Rust target: '${TARGET}'"
 OFFLINE_FLAGS=""
 if [ -f src/rust/vendor.tar.xz ]; then
   echo "using vendored Rust crates (offline build)"
-  (cd src/rust && rm -rf vendor .cargo ffi/.cargo && tar -xJf vendor.tar.xz &&
-    mkdir "$RUST_WORKSPACE/.cargo" &&
-    cp "vendor/$VENDOR_CONFIG" "$RUST_WORKSPACE/.cargo/config.toml") || exit 1
+  (cd src/rust && rm -rf vendor .cargo && tar -xJf vendor.tar.xz &&
+    mkdir .cargo &&
+    cp vendor/config.toml .cargo/config.toml) || exit 1
   OFFLINE_FLAGS="--offline"
 else
   echo "no vendor.tar.xz: building with crates downloaded by cargo"
@@ -72,5 +64,4 @@ sed \
   -e "s/@PROFILE@/${PROFILE}/" \
   -e "s/@OFFLINE_FLAGS@/${OFFLINE_FLAGS}/" \
   -e "s/@FEATURE_FLAGS@/${FEATURE_FLAGS}/" \
-  -e "s/@RUST_WORKSPACE@/${RUST_WORKSPACE}/" \
   src/Makevars.win.in > src/Makevars.win
