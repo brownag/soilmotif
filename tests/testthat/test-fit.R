@@ -42,3 +42,62 @@ test_that("parameter sorting is conditional", {
   # Note: optim may sort internally, but we don't force it
   expect_length(result_grad$params, 2)
 })
+shapes <- list(
+  gradational = list(sm_shape_gradational, c(40, 120), c(30, 140)),
+  sigmoid = list(sm_shape_sigmoid, c(40, 120), c(30, 140)),
+  wetting_front = list(sm_shape_wetting_front, c(40, 120), c(30, 140)),
+  abrupt = list(sm_shape_abrupt, c(90, 8), c(80, 10)),
+  peak = list(sm_shape_peak, c(90, 25), c(80, 30))
+)
+
+test_that("Rust fits the shape and direction it was given", {
+  for (nm in names(shapes)) {
+    for (up in c(TRUE, FALSE)) {
+      f <- shapes[[nm]][[1]]
+      obs <- 5 + 30 * f(1:200, shapes[[nm]][[2]], ascending = up)
+      fit <- sm_optim(obs, shapes[[nm]][[3]], FUN = f, ascending = up, use_rust = TRUE)
+      expect_equal(fit$shape_family, nm)
+      expect_lt(sm_optim_rmse(fit$fitted, obs), 0.5)
+    }
+  }
+})
+
+test_that("unsupported Rust requests are fitted in R with a warning", {
+  obs <- 5 + 30 * sm_shape_sigmoid(1:200, c(40, 120))
+  mae <- function(x, y) mean(abs(x - y))
+  expect_warning(a <- sm_optim(obs, c(30, 140), OPTFUN = mae, use_rust = TRUE), "OPTFUN")
+  expect_equal(a$params, sm_optim(obs, c(30, 140), OPTFUN = mae)$params)
+  mine <- function(depth, params) sm_shape_sigmoid(depth, params)
+  expect_warning(sm_optim(obs, c(30, 140), FUN = mine, use_rust = TRUE), "FUN")
+  expect_error(sm_optim(obs, c(30, 140), algorithm = "nonsense"), "should be one of")
+  expect_error(sm_optim(obs, c(30, 140), uncertainty_method = "bootstrap"), "sm_optim_bootstrap")
+  expect_warning(sm_optim(obs, c(30, 140), uncertainty_method = "hessian"), "use_rust")
+})
+
+test_that("compare = TRUE compares the requested shape", {
+  obs <- 5 + 30 * sm_shape_peak(1:200, c(90, 25))
+  cmp <- sm_optim(obs, c(80, 30), FUN = sm_shape_peak, compare = TRUE)
+  expect_null(cmp$error)
+  expect_true(cmp$passed)
+})
+
+test_that("fits that used to hang or stay at the mid-range finish", {
+  x <- c(10, 12, 20, 14, 18)
+  for (rust in c(TRUE, FALSE)) {
+    fit <- sm_optim(x, 0.5, FUN = sm_shape_uniform, use_rust = rust)
+    expect_equal(fit$fitted, rep(mean(x), 5), tolerance = 1e-3)
+  }
+  pk <- 10 + 20 * sm_shape_peak(1:200, c(100, 30))
+  auto <- sm_fit_motif_auto(pk, use_rust = TRUE)
+  expect_equal(auto$best, "peak")
+})
+
+test_that("depths are used for the fit", {
+  d <- seq(5, 200, by = 5)
+  obs <- 10 + 30 * sm_shape_sigmoid(d, c(60, 100))
+  for (rust in c(TRUE, FALSE)) {
+    fit <- sm_optim(obs, c(50, 120), depths = d, use_rust = rust)
+    expect_length(fit$fitted, length(d))
+    expect_equal(fit$params, c(60, 100), tolerance = 0.02)
+  }
+})

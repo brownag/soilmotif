@@ -174,7 +174,7 @@ test_that("Scale method works with custom depths", {
   fit <- sm_motif(observed, c(10, 20), FUN = sm_shape_sigmoid, 
                   depths = depths, scale_method = "proportional")
   
-  expect_equal(length(fit), 200)
+  expect_equal(length(fit), length(depths))
   expect_true(all(is.finite(fit)))
 })
 

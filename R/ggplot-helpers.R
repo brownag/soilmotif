@@ -15,7 +15,7 @@
 #' fit <- sm_optim(clay_data, c(40, 60), use_rust = TRUE)
 #'
 #' # Basic plot
-#' plot_data <- prepare_ggplot_data(fit)
+#' plot_data <- sm_prepare_ggplot_data(fit)
 #' ggplot(plot_data, aes(y = depth)) +
 #'   geom_point(aes(x = observed)) +
 #'   geom_line(aes(x = fitted), color = "blue") +
@@ -25,8 +25,8 @@
 #' # With uncertainty
 #' boot <- sm_optim_bootstrap(clay_data, depths = 1:200,
 #'                           initial_params = c(40, 60),
-#'                           shape_family = "sigmoid", n_bootstrap = 100)
-#' plot_data <- prepare_ggplot_data(fit, boot)
+#'                           shape_family = "sigmoid", ascending = TRUE, n_bootstrap = 100)
+#' plot_data <- sm_prepare_ggplot_data(fit, boot)
 #' ggplot(plot_data, aes(y = depth)) +
 #'   geom_ribbon(aes(xmin = ci_lower, xmax = ci_upper), alpha = 0.3) +
 #'   geom_point(aes(x = observed)) +
@@ -63,10 +63,7 @@ sm_prepare_ggplot_data <- function(x, bootstrap_result = NULL, depths = NULL) {
 
   # Add bootstrap confidence intervals if available
   if (!is.null(bootstrap_result) && bootstrap_result$n_successful > 0) {
-    shape_fun <- .get_shape_function(shape_family)
-    boot_preds <- apply(bootstrap_result$param_samples, 1, function(params) {
-      sm_motif(depths, params, FUN = shape_fun)
-    })
+    boot_preds <- .predict_bootstrap(bootstrap_result, x$observed, depths)
 
     if (is.matrix(boot_preds)) {
       result$ci_lower <- apply(boot_preds, 1, quantile, 0.025, na.rm = TRUE)
@@ -95,8 +92,8 @@ sm_prepare_ggplot_data <- function(x, bootstrap_result = NULL, depths = NULL) {
 #' \dontrun{
 #' library(ggplot2)
 #' # After 03g implementation:
-#' # boundaries <- horizon_boundaries_mahalanobis(element_data)
-#' # horizon_data <- prepare_horizon_ggplot(boundaries)
+#' # boundaries <- sm_horizon_boundaries_mahalanobis(element_data)
+#' # horizon_data <- sm_prepare_horizon_ggplot(boundaries)
 #' # ggplot(horizon_data, aes(y = top)) +
 #' #   geom_rect(aes(ymin = top, ymax = bottom, xmin = -Inf, xmax = Inf),
 #' #             alpha = 0.1, fill = "gray") +
@@ -130,8 +127,8 @@ sm_prepare_horizon_ggplot <- function(boundary_result) {
 #' \dontrun{
 #' library(ggplot2)
 #' # After 03h implementation:
-#' # fuzzy <- horizon_classify_fuzzy(element_data, n_horizons = 3)
-#' # fuzzy_data <- prepare_fuzzy_ggplot(fuzzy)
+#' # fuzzy <- sm_horizon_classify_fuzzy(element_data, n_horizons = 3)
+#' # fuzzy_data <- sm_prepare_fuzzy_ggplot(fuzzy)
 #' # ggplot(fuzzy_data, aes(x = horizon, y = depth, fill = membership)) +
 #' #   geom_tile() +
 #' #   scale_fill_gradient(low = "white", high = "blue") +

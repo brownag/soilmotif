@@ -27,7 +27,7 @@ clay_data <- sm_motif(1:200, c(40, 60)) + rnorm(200, 0, 3)
 fit <- sm_optim(clay_data, c(40, 60), use_rust = TRUE)
 
 # Basic plot
-plot_data <- prepare_ggplot_data(fit)
+plot_data <- sm_prepare_ggplot_data(fit)
 ggplot(plot_data, aes(y = depth)) +
   geom_point(aes(x = observed)) +
   geom_line(aes(x = fitted), color = "blue") +
@@ -37,8 +37,8 @@ ggplot(plot_data, aes(y = depth)) +
 # With uncertainty
 boot <- sm_optim_bootstrap(clay_data, depths = 1:200,
                           initial_params = c(40, 60),
-                          shape_family = "sigmoid", n_bootstrap = 100)
-plot_data <- prepare_ggplot_data(fit, boot)
+                          shape_family = "sigmoid", ascending = TRUE, n_bootstrap = 100)
+plot_data <- sm_prepare_ggplot_data(fit, boot)
 ggplot(plot_data, aes(y = depth)) +
   geom_ribbon(aes(xmin = ci_lower, xmax = ci_upper), alpha = 0.3) +
   geom_point(aes(x = observed)) +

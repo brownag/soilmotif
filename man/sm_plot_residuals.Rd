@@ -19,6 +19,6 @@ residual vs depth, and Q-Q plot.
 \dontrun{
 clay_data <- sm_motif(1:200, c(40, 60)) + rnorm(200, 0, 3)
 fit <- sm_optim(clay_data, c(40, 60), use_rust = TRUE)
-plot_residuals(fit)
+sm_plot_residuals(fit)
 }
 }

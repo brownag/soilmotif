@@ -34,7 +34,7 @@ sm_optim_bootstrap(
 
 \item{objective}{Character string specifying the objective function ("rmse", "sse", "mae", "r2")}
 
-\item{optimizer}{Character string specifying the optimization algorithm ("auto", "nelder_mead", "lbfgs", etc.)}
+\item{optimizer}{Accepted for compatibility; every fit uses the same optimizer as \code{sm_optim(use_rust = TRUE)}}
 
 \item{n_bootstrap}{Integer number of bootstrap samples (default: 1000)}
 
@@ -53,12 +53,12 @@ Only applies when method="auto": if "auto", sieve falls back to parametric on AR
 \item{strict}{Logical controlling fallback behavior (deprecated in favor of fallback_strategy).
 If TRUE and method="auto", falls back on AR(1) failure; if FALSE, errors (default: FALSE)}
 
-\item{max_retries}{Integer maximum retries per optimization (default: 3)}
+\item{max_retries}{Accepted for compatibility; fits are not retried}
 
 \item{parallel}{Logical whether to use parallel processing (default: TRUE)}
 
 \item{ascending}{Logical indicating whether the modeled profile increases with depth
-(default: FALSE for backward compatibility)}
+(default: FALSE, unlike the shape functions and \code{sm_optim()})}
 }
 \value{
 A list with class "bootstrap_result" containing:
@@ -74,7 +74,8 @@ A list with class "bootstrap_result" containing:
 \item{ar1_sigma2}{AR(1) innovation variance sigma^2 (if sieve method used), or NA.
 Represents the variance of innovations: sigma^2 = gamma_0(1 - phi^2)}
 \item{summary}{List with summary statistics (means, sds, cis)}
-\item{original_fit}{List with original optimization results}
+\item{original_fit}{Fit to the original data: params, rmse, r2, aic and converged}
+\item{observed, depths}{The input data}
 \item{settings}{List with function call settings}
 }
 \description{
@@ -130,14 +131,15 @@ When method="block":
 \dontrun{
 # Example with sigmoid shape and default auto method selection
 depths <- 1:200
-observed <- sm_motif(depths, c(100, 20, 0.1, 50)) + rnorm(200, 0, 5)
+observed <- 10 + 30 * sm_shape_sigmoid(depths, c(40, 100)) + rnorm(200, 0, 2)
 
 # Use automatic method selection (sparse data -> parametric, dense -> sieve)
 result <- sm_optim_bootstrap(
   observed = observed,
   depths = depths,
-  initial_params = c(100, 20, 0.1, 50),
+  initial_params = c(30, 120),
   shape_family = "sigmoid",
+  ascending = TRUE,
   n_bootstrap = 100
 )
 
@@ -145,8 +147,9 @@ result <- sm_optim_bootstrap(
 result_sieve <- sm_optim_bootstrap(
   observed = observed,
   depths = depths,
-  initial_params = c(100, 20, 0.1, 50),
+  initial_params = c(30, 120),
   shape_family = "sigmoid",
+  ascending = TRUE,
   method = "sieve",
   n_bootstrap = 100
 )
@@ -155,8 +158,9 @@ result_sieve <- sm_optim_bootstrap(
 result_block <- sm_optim_bootstrap(
   observed = observed,
   depths = depths,
-  initial_params = c(100, 20, 0.1, 50),
+  initial_params = c(30, 120),
   shape_family = "sigmoid",
+  ascending = TRUE,
   method = "block",
   n_bootstrap = 100
 )

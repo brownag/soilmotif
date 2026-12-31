@@ -37,7 +37,7 @@ Useful for validation and debugging numerical differences.
 \dontrun{
   # Compare R vs Rust for a simple profile
   observed <- c(rep(10, 50), seq(10, 40, length.out = 100), rep(40, 50))
-  comp <- compare_r_vs_rust(observed, c(100, 20))
+  comp <- soilmotif:::sm_compare_r_vs_rust(observed, c(100, 20))
   print(comp$passed)  # Should be TRUE if implementations match
 }
 }

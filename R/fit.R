@@ -41,7 +41,8 @@ sm_optim_ssq <- function(observed, predicted, ...) {
 #' @param params Parameters for the shape function `FUN`
 #' @param FUN Shape function. Defaults to `sm_shape_sigmoid()`
 #' @param ... Additional arguments passed to `FUN`
-#' @param depths numeric. Depth coordinates corresponding to observed values. If NULL (default), assumes uniform 1cm spacing: seq_along(observed).
+#' @param depths numeric. Depth coordinates corresponding to observed values. The shape is evaluated at these depths.
+#'   If NULL (default), `sm_motif()` evaluates every 1 cm over `ylim`, and `sm_optim()` assumes 1 cm spacing: `seq_along(observed)`.
 #'   Must have the same length as observed if provided.
 #' @param ylim numeric. Length 2 vector representing depth limits for evaluation.
 #' @param OPTFUN Objective function. Defaults to `sm_optim_rmse()`.
@@ -86,16 +87,9 @@ sm_motif <- function(observed, params,
                      scale_method = c("proportional", "anchored")) {
   scale_method <- match.arg(scale_method)
 
-  # Use provided depths or construct default (uniform 1cm spacing)
-  if (is.null(depths)) {
-    depth_vector <- seq_along(observed)
-  } else {
-    # Validate that depths and observed have the same length
-    if (length(depths) != length(observed)) {
-      stop("depths and observed must have the same length. ",
-           "Got lengths ", length(depths), " and ", length(observed), ".")
-    }
-    depth_vector <- depths
+  if (!is.null(depths) && length(depths) != length(observed)) {
+    stop("depths and observed must have the same length. ",
+         "Got lengths ", length(depths), " and ", length(observed), ".")
   }
 
   # Scale shape function output to data range:
@@ -110,7 +104,7 @@ sm_motif <- function(observed, params,
   }
   if (as_function)
     return(.fun)
-  .fun(seq(ylim[1], ylim[2]))
+  .fun(if (is.null(depths)) seq(ylim[1], ylim[2]) else depths)
 }
 
 #' Create Parameterized Soil Objective Functions
@@ -361,7 +355,10 @@ sm_optim_r_impl <- function(observed, params, ...,
     params = final_par,
     observed = observed,
     depths = depth_vector,
-    shape_family = deparse(substitute(FUN)),
+    shape_family = .shape_family_name(FUN),
+    shape_function = FUN,
+    shape_args = list(...),
+    scale_method = scale_method,
     objective = if (identical(OPTFUN, sm_optim_ssq)) "sse" else "rmse",
     algorithm = "nelder_mead",
     converged = fit$convergence == 0,
@@ -375,8 +372,8 @@ sm_optim_r_impl <- function(observed, params, ...,
 #' @rdname sm_motif
 #' @param use_rust logical. If TRUE, attempt to use high-performance Rust backend (if available). Defaults to FALSE.
 #' @param compare logical. If TRUE, run both R and Rust implementations and return comparison results. Defaults to FALSE.
-#' @param uncertainty_method character. Uncertainty method: "none" (default), "hessian", "fisher", "jackknife", "profile_likelihood" or "bootstrap".
-#' @param algorithm character. Optimization algorithm for Rust backend. Options: "nelder_mead", "lbfgs", "particle_swarm", "simulated_annealing", "newton_cg", or "auto" (automatically selects best algorithm). Defaults to "nelder_mead".
+#' @param uncertainty_method character. Standard errors of the parameters: "none" (default), "hessian" or "fisher" (least squares covariance from second derivatives or from the Jacobian) or "jackknife" (leave one out). Needs `use_rust = TRUE`. All three assume independent residuals; for autocorrelated residuals use [sm_optim_bootstrap()] with `method = "sieve"` or `"block"`.
+#' @param algorithm character. Accepted for compatibility: "auto" (default), "nelder_mead", "lbfgs", "particle_swarm", "simulated_annealing" or "newton_cg". The Rust backend always uses Nelder-Mead with a grid search fallback (grid search only, for one parameter).
 #' @details
 #' sm_optim uses numerical optimization to find the best-fitting parameters for a given
 #' shape function. It employs Brent's method for single parameters and Nelder-Mead
@@ -384,9 +381,9 @@ sm_optim_r_impl <- function(observed, params, ...,
 #' (shape parameters typically in the range 0 to 1 for single parameters). For wetting_front motifs,
 #' parameters are automatically sorted after optimization.
 #'
-#' When use_rust=TRUE, the function uses the Rust backend with custom optimization
-#' algorithms. The Rust implementation provides significant performance improvements
-#' while maintaining identical results to the R implementation.
+#' With `use_rust = TRUE` the built-in shapes are fitted by the Rust backend with
+#' `sm_optim_rmse` or `sm_optim_ssq` as the objective. A custom `FUN` or `OPTFUN`, or
+#' shape arguments other than `ascending`, are fitted in R with a warning.
 #' @importFrom stats optim quantile sd
 #' @seealso \code{\link{sm_motif}}, \code{\link{sm_shape_uniform}}, \code{\link{sm_shape_gradational}}, \code{\link{sm_shape_exponential}}, \code{\link{sm_shape_sigmoid}}, \code{\link{sm_shape_abrupt}}, \code{\link{sm_shape_peak}}, \code{\link{sm_shape_minimax}}
 sm_optim <- function(observed, params, ..., FUN = sm_shape_sigmoid,
@@ -395,13 +392,18 @@ sm_optim <- function(observed, params, ..., FUN = sm_shape_sigmoid,
                      uncertainty_method = "none",
                      scale_method = c("proportional", "anchored")) {
   scale_method <- match.arg(scale_method)
-  # algorithm can be:
-  #   "auto" - auto-select based on problem characteristics (default)
-  #   "nelder_mead" - Nelder-Mead simplex method (gradient-free)
-  #   "lbfgs" or "l-bfgs" - L-BFGS quasi-Newton method (gradient-based, fast)
-  #   "particle_swarm" or "pso" - Particle Swarm Optimization (population-based)
-  #   "simulated_annealing" or "sa" - Simulated Annealing (global optimization)
-  #   "newton_cg" - Newton-CG method (gradient + Hessian, very fast for smooth problems)
+  algorithm <- match.arg(algorithm, c("auto", "nelder_mead", "lbfgs", "l-bfgs",
+                                      "particle_swarm", "pso", "simulated_annealing",
+                                      "sa", "newton_cg"))
+  valid_uncertainty_methods <- c("none", "hessian", "fisher", "jackknife")
+  if (!(uncertainty_method %in% valid_uncertainty_methods)) {
+    stop("Invalid uncertainty_method: '", uncertainty_method, "'. Must be one of: ",
+         paste(valid_uncertainty_methods, collapse = ", "),
+         ". For bootstrap intervals use sm_optim_bootstrap().")
+  }
+  if (uncertainty_method != "none" && !use_rust) {
+    warning("uncertainty_method needs use_rust = TRUE; no standard errors computed")
+  }
 
   # Use provided depths or construct default (uniform 1cm spacing)
   if (is.null(depths)) {
@@ -428,106 +430,65 @@ sm_optim <- function(observed, params, ..., FUN = sm_shape_sigmoid,
     if (scale_method == "anchored") {
       stop("scale_method = 'anchored' is not supported with use_rust = TRUE")
     }
-    if (!sm_rust_backend_available()) {
-      warning("Rust backend not available; falling back to R")
-      return(sm_optim_r_impl(observed, params, ..., FUN = FUN, OPTFUN = OPTFUN, depths = depth_vector, scale_method = scale_method))
-    }
-
-    # Determine objective type from OPTFUN
-    objective_type <- if (identical(OPTFUN, sm_optim_ssq)) "sse" else "rmse"
-
-    # Determine shape type from FUN
-    shape_type <- deparse(substitute(FUN))
-    shape_type <- gsub("^sm_shape_", "", shape_type)
-
-    # Map R function names to Rust shape type names
-    shape_type <- switch(shape_type,
-      "sigmoid" = "wetting_front",
-      "wetting_front" = "wetting_front",
-      "uniform" = "uniform",
-      "gradational" = "gradational",
-      "exponential" = "exponential",
-      "abrupt" = "abrupt",
-      "peak" = "peak",
-      "minimax" = "minimax",
-      "wetting_front"  # default fallback
-    )
-
-    # NOTE: Do NOT convert "auto" to a specific algorithm here
-    # Let the Rust backend handle algorithm selection with robust fallback strategy
-    # This avoids the issue where R recommends L-BFGS which may diverge for some problems
-
-    # Validate uncertainty_method
-    valid_uncertainty_methods <- c("none", "hessian", "fisher", "jackknife", "profile_likelihood", "bootstrap")
-    if (!(uncertainty_method %in% valid_uncertainty_methods)) {
-      stop("Invalid uncertainty_method: '", uncertainty_method, "'. Must be one of: ", paste(valid_uncertainty_methods, collapse = ", "))
-    }
-
-    # Try Rust implementation with algorithm selection and fallback to R
-    tryCatch({
-      # Call uncertainty-aware optimization if requested
-      if (uncertainty_method != "none") {
-        result_list <- optimize_with_uncertainty_rust(
-          as.numeric(observed),
-          as.numeric(depth_vector),
-          as.numeric(params),
-          as.character(shape_type),
-          TRUE,
-          as.character(objective_type),
-          as.character(uncertainty_method)
-        )
-        result <- result_list$params
-        std_errors <- result_list$std_errors
-        cov_matrix <- result_list$cov_matrix
-        correlations <- result_list$correlations
-        converged <- result_list$converged
-        final_cost <- result_list$final_cost
-      } else {
-        # Original path without uncertainty
-        result <- optimize_profile_rust_flexible(
-          as.numeric(observed),
-          as.numeric(depth_vector),
-          as.numeric(params),
-          as.character(shape_type),
-          TRUE,
-          as.character(objective_type),
-          as.character(algorithm)
-        )
-        std_errors <- NULL
-        cov_matrix <- NULL
-        correlations <- NULL
-        converged <- TRUE
-        final_cost <- NA
+    fit <- tryCatch(
+      .sm_optim_rust(observed, params, ..., FUN = FUN, OPTFUN = OPTFUN,
+                     depths = depth_vector, algorithm = algorithm,
+                     uncertainty_method = uncertainty_method),
+      error = function(e) {
+        warning("Rust optimization failed: ", conditionMessage(e), "; falling back to R",
+                call. = FALSE)
+        NULL
       }
-
-      # Return result in proper object format
-      predicted <- sm_motif(observed, result, FUN = FUN, depths = depth_vector, scale_method = scale_method, ...)
-      optimization_result <- list(
-        fitted = predicted,
-        params = result,
-        observed = observed,
-        depths = depth_vector,
-        shape_family = shape_type,
-        objective = objective_type,
-        algorithm = algorithm,
-        converged = converged,
-        message = "Optimization completed successfully",
-        # Uncertainty quantification fields
-        std_errors = std_errors,
-        cov_matrix = cov_matrix,
-        correlations = correlations,
-        uncertainty_method = uncertainty_method
-      )
-      class(optimization_result) <- "soilmotif_optimization"
-      return(optimization_result)
-
-    }, error = function(e) {
-      warning("Rust optimization failed: ", e$message, "; falling back to R")
-      return(sm_optim_r_impl(observed, params, ..., FUN = FUN, OPTFUN = OPTFUN, depths = depth_vector, scale_method = scale_method))
-    })
+    )
+    if (!is.null(fit)) return(fit)
   }
 
   # Use R implementation (default path)
   sm_optim_r_impl(observed, params, ..., FUN = FUN, OPTFUN = OPTFUN, depths = depth_vector, scale_method = scale_method)
 }
 
+# Fit with the Rust backend; an error means the R implementation should run
+.sm_optim_rust <- function(observed, params, ..., FUN, OPTFUN, depths, algorithm,
+                           uncertainty_method) {
+  family <- .shape_family_name(FUN)
+  if (family == "custom") stop("FUN is not a built-in shape function")
+  objective <- if (identical(OPTFUN, sm_optim_rmse)) {
+    "rmse"
+  } else if (identical(OPTFUN, sm_optim_ssq)) {
+    "sse"
+  } else {
+    stop("OPTFUN is not sm_optim_rmse or sm_optim_ssq")
+  }
+  shape_args <- list(...)
+  if (length(shape_args) > 0 && !identical(names(shape_args), "ascending")) {
+    stop("only the shape argument 'ascending' is supported")
+  }
+
+  res <- optimize_with_uncertainty_rust(
+    as.numeric(observed), as.numeric(depths), as.numeric(params),
+    if (family == "sigmoid") "wetting_front" else family,
+    !identical(shape_args$ascending, FALSE), objective, uncertainty_method
+  )
+  if (uncertainty_method != "none" && length(res$std_errors) == 0) {
+    warning("Standard errors could not be computed for this fit", call. = FALSE)
+  }
+
+  structure(list(
+    fitted = sm_motif(observed, res$params, FUN = FUN, depths = depths, ...),
+    params = res$params,
+    observed = observed,
+    depths = depths,
+    shape_family = family,
+    shape_function = FUN,
+    shape_args = shape_args,
+    scale_method = "proportional",
+    objective = objective,
+    algorithm = algorithm,
+    converged = res$converged,
+    message = if (res$converged) "Optimization completed successfully" else "Optimization may not have converged",
+    std_errors = if (length(res$std_errors) > 0) res$std_errors,
+    cov_matrix = if (length(res$std_errors) > 0) res$cov_matrix,
+    correlations = if (length(res$std_errors) > 0) res$correlations,
+    uncertainty_method = uncertainty_method
+  ), class = "soilmotif_optimization")
+}

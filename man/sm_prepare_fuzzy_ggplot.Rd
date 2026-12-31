@@ -20,8 +20,8 @@ Compatible with ggplot2 when installed.
 \dontrun{
 library(ggplot2)
 # After 03h implementation:
-# fuzzy <- horizon_classify_fuzzy(element_data, n_horizons = 3)
-# fuzzy_data <- prepare_fuzzy_ggplot(fuzzy)
+# fuzzy <- sm_horizon_classify_fuzzy(element_data, n_horizons = 3)
+# fuzzy_data <- sm_prepare_fuzzy_ggplot(fuzzy)
 # ggplot(fuzzy_data, aes(x = horizon, y = depth, fill = membership)) +
 #   geom_tile() +
 #   scale_fill_gradient(low = "white", high = "blue") +

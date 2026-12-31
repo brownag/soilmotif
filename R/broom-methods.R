@@ -17,7 +17,7 @@
 #' # With bootstrap uncertainty
 #' boot <- sm_optim_bootstrap(clay_data, depths = 1:200,
 #'                           initial_params = c(40, 60),
-#'                           shape_family = "sigmoid", n_bootstrap = 100)
+#'                           shape_family = "sigmoid", ascending = TRUE, n_bootstrap = 100)
 #' tidy(boot)
 #' }
 tidy.soilmotif_optimization <- function(x, ...) {
@@ -165,15 +165,7 @@ augment.soilmotif_optimization <- function(x, newdata = NULL, ...) {
   } else {
     depths_aug <- newdata
     observed_aug <- rep(NA_real_, length(newdata))  # No observed data for new depths
-    # Re-evaluate the shape function at new depths
-    # Note: Use same data range for scaling as was used in original fit
-    fitted_aug <- sm_motif(
-      observed = observed,  # Use original data for scale range
-      params = params,
-      FUN = .get_shape_function(shape_family),
-      depths = depths_aug,   # But evaluate at new depths
-      ylim = c(min(depths_aug), max(depths_aug))  # Evaluate over new depth range
-    )
+    fitted_aug <- .predict_fit(x, newdata)
   }
 
   # Calculate residuals where we have observed data
@@ -225,7 +217,7 @@ augment <- function(x, ...) UseMethod("augment")
 #' clay_data <- sm_motif(1:200, c(40, 60))
 #' boot <- sm_optim_bootstrap(clay_data, depths = 1:200,
 #'                           initial_params = c(40, 60),
-#'                           shape_family = "sigmoid", n_bootstrap = 100)
+#'                           shape_family = "sigmoid", ascending = TRUE, n_bootstrap = 100)
 #' tidy(boot)
 #' }
 tidy.bootstrap_result <- function(x, ...) {
@@ -272,7 +264,7 @@ tidy.bootstrap_result <- function(x, ...) {
 #' clay_data <- sm_motif(1:200, c(40, 60))
 #' boot <- sm_optim_bootstrap(clay_data, depths = 1:200,
 #'                           initial_params = c(40, 60),
-#'                           shape_family = "sigmoid", n_bootstrap = 100)
+#'                           shape_family = "sigmoid", ascending = TRUE, n_bootstrap = 100)
 #' glance(boot)
 #' }
 glance.bootstrap_result <- function(x, ...) {
@@ -310,7 +302,7 @@ glance.bootstrap_result <- function(x, ...) {
 #' clay_data <- sm_motif(1:200, c(40, 60))
 #' boot <- sm_optim_bootstrap(clay_data, depths = 1:200,
 #'                           initial_params = c(40, 60),
-#'                           shape_family = "sigmoid", n_bootstrap = 100)
+#'                           shape_family = "sigmoid", ascending = TRUE, n_bootstrap = 100)
 #' augment(boot)
 #' }
 augment.bootstrap_result <- function(x, newdata = NULL, ...) {
@@ -318,39 +310,11 @@ augment.bootstrap_result <- function(x, newdata = NULL, ...) {
     stop("No successful bootstrap samples found")
   }
 
-  # Use original depths if newdata not provided
-  if (is.null(newdata)) {
-    depths <- x$settings$depths
-    if (length(depths) == 0 && !is.null(x$depths)) {
-      depths <- x$depths
-    }
-    # Fallback for test compatibility
-    if (length(depths) == 0) {
-      # Assume depths = 1:n where n is the expected length
-      # For bootstrap tests, this is typically 200
-      depths <- 1:200
-    }
-  } else {
-    depths <- newdata
+  if (is.null(x$observed)) {
+    stop("bootstrap result has no observed data; run sm_optim_bootstrap() again")
   }
-
-  # Get shape function
-  shape_fun <- .get_shape_function(x$settings$shape_family)
-
-  # Calculate predictions for each bootstrap sample
-  n_bootstrap <- nrow(x$param_samples)
-  n_depths <- length(depths)
-  predictions <- matrix(NA_real_, nrow = n_depths, ncol = n_bootstrap)
-
-  for (i in 1:n_bootstrap) {
-    params <- x$param_samples[i, ]
-    tryCatch({
-      predictions[, i] <- sm_motif(depths, params, FUN = shape_fun)
-    }, error = function(e) {
-      # If shape evaluation fails, leave as NA
-      warning("Failed to evaluate shape for bootstrap sample ", i, ": ", e$message)
-    })
-  }
+  depths <- if (is.null(newdata)) x$depths else newdata
+  predictions <- .predict_bootstrap(x, x$observed, depths)
 
   # Calculate prediction intervals
   # Use row-wise quantiles

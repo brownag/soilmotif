@@ -44,7 +44,7 @@
 #' \dontrun{
 #'   # Single profile (for testing)
 #'   profile <- c(rep(10, 50), seq(10, 40, length.out = 100), rep(40, 50))
-#'   result <- batch_optimize_profiles(
+#'   result <- sm_batch_optimize_profiles(
 #'     profiles = list(profile),
 #'     initial_params_list = list(c(100, 20)),
 #'     shape_type = "wetting_front"
@@ -56,7 +56,7 @@
 #'     c(rep(10 + i * 0.1, 30), seq(10 + i * 0.1, 40 + i * 0.1, length.out = 120),
 #'       rep(40 + i * 0.1, 50))
 #'   })
-#'   result <- batch_optimize_profiles(profiles)
+#'   result <- sm_batch_optimize_profiles(profiles)
 #'   cat(result$summary, "\n")
 #'
 #'   # Check for failed profiles
@@ -88,13 +88,13 @@ sm_batch_optimize_profiles <- function(profiles,
   if (is.null(initial_params_list)) {
     # Use default parameters for shape type
     default_params <- switch(shape_type,
-      uniform = c(100),
+      uniform = c(0.5),
       gradational = c(100, 20),
       exponential = c(100, 20),
       wetting_front = c(100, 20),
       abrupt = c(100, 20),
       peak = c(100, 20),
-      minimax = c(100, 20, 50),
+      minimax = c(50, 20, 100, 20),
       stop("Unknown shape_type: ", shape_type)
     )
     initial_params_list <- rep(list(default_params), length(profiles))
@@ -286,7 +286,7 @@ sm_batch_get <- function(x, what = "params") {
     rmse = x$rmse_values,
     converged = x$converged,
     errors = x$errors,
-    failed_ids = x$profile_ids[which(x$errors != "NA")],
+    failed_ids = sm_batch_get_failed(x)$profile_id,
     stop("Unknown component: ", what)
   )
 }

@@ -248,3 +248,12 @@ test_that("methods handle edge cases gracefully", {
   expect_equal(nrow(tidy_small), 2)
   expect_equal(tidy_small$term, c("param_1", "param_2"))
 })
+
+test_that("augment(newdata) works for any number of depths and keeps the direction", {
+  obs <- 5 + 30 * sm_shape_sigmoid(1:200, c(40, 120), ascending = FALSE)
+  for (rust in c(TRUE, FALSE)) {
+    fit <- sm_optim(obs, c(30, 140), ascending = FALSE, use_rust = rust)
+    a <- augment(fit, newdata = c(10, 80, 190))
+    expect_equal(a$.fitted, obs[c(10, 80, 190)], tolerance = 0.02)
+  }
+})

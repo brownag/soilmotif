@@ -308,3 +308,48 @@ test_that("sm_optim_bootstrap plumbs ascending and preserves FALSE default", {
     "ascending must be a single logical value"
   )
 })
+
+test_that("standard errors match nls()", {
+  d <- 1:200
+  set.seed(1)
+  obs <- 10 + 30 * plogis(d, 90, 8) + rnorm(200, 0, 1)
+  fit <- sm_optim(obs, c(80, 10), FUN = sm_shape_abrupt, use_rust = TRUE,
+                  uncertainty_method = "fisher")
+  lo <- min(obs)
+  rng <- diff(range(obs))
+  ref <- stats::nls(obs ~ lo + rng * plogis(d, a, b), start = list(a = 80, b = 10))
+  expect_equal(fit$params, unname(coef(ref)), tolerance = 1e-3)
+  expect_equal(fit$std_errors, unname(sqrt(diag(vcov(ref)))), tolerance = 1e-2)
+})
+
+test_that("bootstrap reports the fit and bands on the data scale", {
+  set.seed(2)
+  obs <- 10 + 30 * sm_shape_sigmoid(1:200, c(40, 120)) + rnorm(200)
+  fit <- sm_optim(obs, c(30, 140), use_rust = TRUE)
+  for (m in c("parametric", "sieve", "block")) {
+    b <- sm_optim_bootstrap(obs, 1:200, c(30, 140), "sigmoid", n_bootstrap = 50,
+                            seed = 1, method = m, ascending = TRUE)
+    expect_equal(b$original_fit$params, fit$params, tolerance = 1e-3)
+    expect_equal(b$original_fit$rmse, sm_optim_rmse(fit$fitted, obs), tolerance = 1e-3)
+    a <- augment(b)
+    expect_true(all(a$.lower <= a$.upper))
+    expect_true(all(a$.lower >= min(obs) & a$.upper <= max(obs)))
+    expect_lt(max(abs(a$.fitted - fit$fitted)), 2)
+    p <- sm_prepare_ggplot_data(fit, b)
+    expect_equal(p$ci_lower, a$.lower)
+  }
+})
+
+test_that("bootstrap samples vary for every shape", {
+  init <- list(gradational = c(30, 140), exponential = c(1, 0.02), abrupt = c(80, 10),
+               peak = c(80, 30), minimax = c(40, 20, 110, 25))
+  for (nm in names(init)) {
+    set.seed(3)
+    obs <- 10 + 30 * soilmotif:::.get_shape_function(nm)(1:200, init[[nm]] * 1.1) + rnorm(200)
+    b <- sm_optim_bootstrap(obs, 1:200, init[[nm]], nm, n_bootstrap = 20, seed = 1,
+                            ascending = TRUE)
+    expect_equal(b$n_successful, 20)
+    if (nm != "minimax") expect_gt(b$original_fit$r2, 0.8)
+    expect_true(any(apply(b$param_samples, 2, sd) > 0))
+  }
+})

@@ -39,7 +39,8 @@ sm_optim(
 
 \item{...}{Additional arguments passed to \code{FUN}}
 
-\item{depths}{numeric. Depth coordinates corresponding to observed values. If NULL (default), assumes uniform 1cm spacing: seq_along(observed).
+\item{depths}{numeric. Depth coordinates corresponding to observed values. The shape is evaluated at these depths.
+If NULL (default), \code{sm_motif()} evaluates every 1 cm over \code{ylim}, and \code{sm_optim()} assumes 1 cm spacing: \code{seq_along(observed)}.
 Must have the same length as observed if provided.}
 
 \item{ylim}{numeric. Length 2 vector representing depth limits for evaluation.}
@@ -56,9 +57,9 @@ Must have the same length as observed if provided.}
 
 \item{compare}{logical. If TRUE, run both R and Rust implementations and return comparison results. Defaults to FALSE.}
 
-\item{algorithm}{character. Optimization algorithm for Rust backend. Options: "nelder_mead", "lbfgs", "particle_swarm", "simulated_annealing", "newton_cg", or "auto" (automatically selects best algorithm). Defaults to "nelder_mead".}
+\item{algorithm}{character. Accepted for compatibility: "auto" (default), "nelder_mead", "lbfgs", "particle_swarm", "simulated_annealing" or "newton_cg". The Rust backend always uses Nelder-Mead with a grid search fallback (grid search only, for one parameter).}
 
-\item{uncertainty_method}{character. Uncertainty method: "none" (default), "hessian", "fisher", "jackknife", "profile_likelihood" or "bootstrap".}
+\item{uncertainty_method}{character. Standard errors of the parameters: "none" (default), "hessian" or "fisher" (least squares covariance from second derivatives or from the Jacobian) or "jackknife" (leave one out). Needs \code{use_rust = TRUE}. All three assume independent residuals; for autocorrelated residuals use \code{\link[=sm_optim_bootstrap]{sm_optim_bootstrap()}} with \code{method = "sieve"} or \code{"block"}.}
 }
 \value{
 numeric vector or function when \code{as_function=TRUE}
@@ -73,9 +74,9 @@ for multi-parameter optimization. Parameters are constrained to reasonable range
 (shape parameters typically in the range 0 to 1 for single parameters). For wetting_front motifs,
 parameters are automatically sorted after optimization.
 
-When use_rust=TRUE, the function uses the Rust backend with custom optimization
-algorithms. The Rust implementation provides significant performance improvements
-while maintaining identical results to the R implementation.
+With \code{use_rust = TRUE} the built-in shapes are fitted by the Rust backend with
+\code{sm_optim_rmse} or \code{sm_optim_ssq} as the objective. A custom \code{FUN} or \code{OPTFUN}, or
+shape arguments other than \code{ascending}, are fitted in R with a warning.
 }
 \section{Parameter Semantics by Motif Type}{
 

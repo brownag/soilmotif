@@ -17,15 +17,6 @@
 #' @noRd
 #' @keywords internal
 .scaleprop <- function(x, xlim = c(min(x), max(x)), shape_range = NULL) {
-  # Handle constant values (all x are the same)
-  x_min <- min(x, na.rm = TRUE)
-  x_max <- max(x, na.rm = TRUE)
-  
-  if (abs(x_max - x_min) < 1e-10) {
-    # All values are essentially identical - return the midpoint of xlim
-    return(rep((xlim[1] + xlim[2]) / 2, length(x)))
-  }
-  
   # If shape_range provided, use it for proportional scaling (preserves asymptotes)
   # Otherwise fall back to normalizing based on x itself (forces asymptotes to xlim)
   if (!is.null(shape_range) && length(shape_range) == 2) {
@@ -42,6 +33,12 @@
     result <- xlim[1] + (x - shape_min) / (shape_max - shape_min) * (xlim[2] - xlim[1])
   } else {
     # Legacy behavior: normalize x to [0, 1] then scale to xlim (FORCES asymptotes)
+    x_min <- min(x, na.rm = TRUE)
+    x_max <- max(x, na.rm = TRUE)
+    if (abs(x_max - x_min) < 1e-10) {
+      # Constant x has no range to stretch: return the midpoint of xlim
+      return(rep((xlim[1] + xlim[2]) / 2, length(x)))
+    }
     x_normalized <- (x - x_min) / (x_max - x_min)
     result <- xlim[1] + x_normalized * (xlim[2] - xlim[1])
   }
@@ -101,4 +98,34 @@
     # Default fallback
     sm_shape_sigmoid
   )
+}
+
+# Name of a built-in shape function, or "custom"
+.shape_family_name <- function(FUN) {
+  for (nm in c("sigmoid", "wetting_front", "uniform", "gradational",
+               "exponential", "abrupt", "peak", "minimax")) {
+    if (identical(FUN, get(paste0("sm_shape_", nm)))) return(nm)
+  }
+  "custom"
+}
+
+# Evaluate a fit at any depths, with the shape arguments it was fitted with
+.predict_fit <- function(fit, depths) {
+  FUN <- fit$shape_function
+  if (is.null(FUN)) FUN <- .get_shape_function(fit$shape_family)
+  args <- c(list(fit$observed, fit$params, FUN = FUN, as_function = TRUE,
+                 scale_method = if (is.null(fit$scale_method)) "proportional" else fit$scale_method),
+            fit$shape_args)
+  do.call(sm_motif, args)(depths)
+}
+
+# Curves of all bootstrap samples on the scale of `observed` (depths x samples)
+.predict_bootstrap <- function(boot, observed, depths) {
+  settings <- boot$settings
+  up <- is.null(settings$ascending) || settings$ascending
+  FUN <- .get_shape_function(settings$shape_family)
+  vapply(seq_len(nrow(boot$param_samples)), function(i) {
+    sm_motif(observed, boot$param_samples[i, ], FUN = FUN, ascending = up,
+             as_function = TRUE)(depths)
+  }, numeric(length(depths)))
 }

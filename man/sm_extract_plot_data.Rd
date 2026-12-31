@@ -28,7 +28,7 @@ functions (base R, ggplot2, plotly, etc.).
 \dontrun{
 clay_data <- sm_motif(1:200, c(40, 60))
 fit <- sm_optim(clay_data, c(40, 60), use_rust = TRUE)
-plot_data <- extract_plot_data(fit)
+plot_data <- sm_extract_plot_data(fit)
 str(plot_data)
 }
 }

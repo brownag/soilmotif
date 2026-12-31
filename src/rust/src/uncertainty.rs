@@ -12,80 +12,57 @@ pub struct UncertaintyResult {
     pub std_errors: Vec<f64>,        // Parameter standard errors
     pub cov_matrix: Vec<Vec<f64>>,   // Full covariance matrix
     pub correlations: Vec<Vec<f64>>, // Parameter correlations
-    pub method: String,              // Method used
 }
 
 // ============================================================================
 // Uncertainty Computation Functions
 // ============================================================================
 
-/// Compute parameter standard errors and covariance from Hessian matrix
+/// Parameter covariance `scale * curvature^-1`, with standard errors and correlations
 ///
-/// The covariance matrix of parameter estimates is approximately the inverse
-/// of the Hessian matrix of the cost function at the optimum (under regularity
-/// conditions). Standard errors are sqrt(diag(Hessian^-1)).
-///
-/// # Arguments
-/// * `hessian` - The Hessian matrix (n_params x n_params)
-/// * `n_obs` - Number of observations (used to scale residual variance)
-///
-/// # Returns
-/// A UncertaintyResult with std_errors, cov_matrix, and correlations
-pub fn compute_hessian_standard_errors(
-    hessian: &[Vec<f64>],
-    n_obs: usize,
+/// Fails if the matrix is singular or a variance is negative (not a minimum).
+pub fn covariance_from_curvature(
+    curvature: &[Vec<f64>],
+    scale: f64,
 ) -> Result<UncertaintyResult, String> {
-    let n_params = hessian.len();
+    let n_params = curvature.len();
 
     if n_params == 0 {
-        return Err("Empty Hessian matrix".to_string());
+        return Err("Empty curvature matrix".to_string());
     }
-
-    // Validate that Hessian is square and symmetric
-    for row in hessian {
+    for row in curvature {
         if row.len() != n_params {
-            return Err("Hessian is not square".to_string());
+            return Err("Curvature matrix is not square".to_string());
         }
     }
 
-    // Invert the Hessian matrix via Gaussian elimination with partial pivoting
-    let mut inv_hessian = invert_hessian(hessian)?;
-
-    // Scale by residual variance (MSE * (n_obs - n_params) / n_obs)
-    // Conservative estimate: assume Hessian includes data variance
-    // Covariance ≈ (1 / (n_obs - n_params)) * Hessian^-1
-    let dof_correction = if n_obs > n_params {
-        n_obs as f64 / (n_obs - n_params) as f64
-    } else {
-        1.0 // Fallback if n_obs <= n_params
-    };
-
-    for i in 0..n_params {
-        for j in 0..n_params {
-            inv_hessian[i][j] *= dof_correction;
-        }
+    let mut covariance = invert_matrix(curvature)?;
+    for v in covariance.iter_mut().flatten() {
+        *v *= scale;
+    }
+    if (0..n_params).any(|i| covariance[i][i] < 0.0) {
+        return Err("Curvature matrix is not positive definite".to_string());
     }
 
     // Extract standard errors from diagonal
-    let std_errors: Vec<f64> = (0..n_params)
-        .map(|i| inv_hessian[i][i].abs().sqrt())
-        .collect();
+    let std_errors: Vec<f64> = (0..n_params).map(|i| covariance[i][i].sqrt()).collect();
 
     // Compute correlations from covariance
-    let correlations = compute_correlations(&inv_hessian, &std_errors);
+    let correlations = compute_correlations(&covariance, &std_errors);
 
     Ok(UncertaintyResult {
         std_errors,
-        cov_matrix: inv_hessian,
+        cov_matrix: covariance,
         correlations,
-        method: "hessian".to_string(),
     })
 }
 
 /// Invert a matrix using Gaussian elimination with partial pivoting
 /// Returns the inverted matrix or error if singular
-fn invert_hessian(matrix: &[Vec<f64>]) -> Result<Vec<Vec<f64>>, String> {
+fn invert_matrix(matrix: &[Vec<f64>]) -> Result<Vec<Vec<f64>>, String> {
     let n = matrix.len();
+
+    let largest = matrix.iter().flatten().fold(0.0_f64, |m, v| m.max(v.abs()));
 
     // Create augmented matrix [A | I]
     let mut augmented = vec![vec![0.0; 2 * n]; n];
@@ -112,7 +89,7 @@ fn invert_hessian(matrix: &[Vec<f64>]) -> Result<Vec<Vec<f64>>, String> {
         }
 
         // Check for singular matrix
-        if max_val < 1e-10 {
+        if !(max_val > 1e-12 * largest) {
             return Err(format!(
                 "Matrix is singular or ill-conditioned (pivot at ({},{}) is {})",
                 col, col, max_val
@@ -170,6 +147,7 @@ fn compute_correlations(cov_matrix: &[Vec<f64>], std_errors: &[f64]) -> Vec<Vec<
 // BootstrapEngineResult struct for internal use
 #[derive(Debug, Clone)]
 pub struct BootstrapEngineResult {
+    pub fitted_params: Vec<f64>, // fit to the original data; empty if that fit failed
     pub success_rate: f64,
     pub parameter_samples: Vec<Vec<f64>>,
     pub rmse_samples: Vec<f64>,
@@ -275,33 +253,22 @@ fn resample_ar1_innovations(
 /// Reconstruct synthetic residuals from resampled innovations
 fn reconstruct_residuals_from_innovations(ar1_model: &AR1Model, innovations: &[f64]) -> Vec<f64> {
     let mut residuals = Vec::with_capacity(innovations.len());
+    let mut centered = 0.0;
 
-    for (i, &eps) in innovations.iter().enumerate() {
-        if i == 0 {
-            residuals.push(eps + ar1_model.mean_residual);
-        } else {
-            let r = ar1_model.phi * residuals[i - 1] + eps + ar1_model.mean_residual;
-            residuals.push(r);
-        }
+    for &eps in innovations {
+        centered = ar1_model.phi * centered + eps;
+        residuals.push(centered + ar1_model.mean_residual);
     }
 
     residuals
 }
 
-/// Scale normalized `[0, 1]` shape output to the observed `[min, max]` range.
-fn scale_fitted_to_observed(observed: &[f64], fitted_normalized: &[f64]) -> Vec<f64> {
-    let obs_min = observed.iter().cloned().fold(f64::INFINITY, f64::min);
-    let obs_max = observed.iter().cloned().fold(f64::NEG_INFINITY, f64::max);
-    let obs_range = obs_max - obs_min;
-
-    if obs_range < 1e-10 {
-        vec![obs_min; fitted_normalized.len()]
-    } else {
-        fitted_normalized
-            .iter()
-            .map(|&f| obs_min + f * obs_range)
-            .collect()
-    }
+/// Map `[0, 1]` shape output onto `range`.
+fn scale_to_range(fitted_normalized: &[f64], (lo, hi): (f64, f64)) -> Vec<f64> {
+    fitted_normalized
+        .iter()
+        .map(|&f| lo + f * (hi - lo))
+        .collect()
 }
 
 /// Derive a deterministic per-iteration PRNG from an optional base seed.
@@ -342,7 +309,7 @@ fn collect_bootstrap_results(
 ///
 /// Note: `optimizer`, `fallback_strategy` (aside from `use_fallback` on AR(1)
 /// fit failure), and `max_retries` are retained for R FFI compatibility while
-/// bootstrap optimization delegates to `optimizer::optimize_fast_bootstrap_wide`.
+/// bootstrap optimization delegates to `optimizer::optimize_on_scale`.
 #[allow(clippy::too_many_arguments)]
 pub fn sieve_bootstrap(
     observed: &[f64],
@@ -361,6 +328,7 @@ pub fn sieve_bootstrap(
 ) -> Result<BootstrapEngineResult, String> {
     // Initialize result struct
     let mut result = BootstrapEngineResult {
+        fitted_params: Vec::new(),
         success_rate: 0.0,
         parameter_samples: Vec::new(),
         rmse_samples: Vec::new(),
@@ -371,6 +339,9 @@ pub fn sieve_bootstrap(
         ar1_coef: f64::NAN,
         ar1_sigma2: f64::NAN,
     };
+
+    // The scale of the original data, kept for every refit
+    let range = crate::optimizer::value_range(observed);
 
     // Step 1: Initial optimization on original data
     let initial_fit = match perform_initial_optimization(
@@ -383,6 +354,7 @@ pub fn sieve_bootstrap(
         optimizer,
         fallback_strategy,
         max_retries,
+        range,
     ) {
         Ok(fit) => fit,
         Err(e) => {
@@ -390,6 +362,7 @@ pub fn sieve_bootstrap(
             return Ok(result);
         }
     };
+    result.fitted_params = initial_fit.params.clone();
 
     // Compute fitted values (shape output in [0, 1])
     let fitted_normalized = match crate::shape_functions::eval_shape(
@@ -406,7 +379,7 @@ pub fn sieve_bootstrap(
     };
 
     // Scale fitted to data range for proper residual computation
-    let fitted = scale_fitted_to_observed(observed, &fitted_normalized);
+    let fitted = scale_to_range(&fitted_normalized, range);
 
     // Compute residuals in proper data scale
     let residuals: Vec<f64> = observed
@@ -472,6 +445,7 @@ pub fn sieve_bootstrap(
             optimizer,
             fallback_strategy,
             max_retries,
+            range,
         )
         .ok()
         .map(|res| BootstrapSample {
@@ -513,7 +487,7 @@ pub fn sieve_bootstrap(
 ///
 /// Note: `optimizer`, `fallback_strategy`, and `max_retries` are retained for
 /// R FFI compatibility while bootstrap optimization delegates to
-/// `optimizer::optimize_fast_bootstrap_wide`.
+/// `optimizer::optimize_on_scale`.
 #[allow(clippy::too_many_arguments)]
 pub fn parametric_bootstrap(
     observed: &[f64],
@@ -531,6 +505,7 @@ pub fn parametric_bootstrap(
 ) -> Result<BootstrapEngineResult, String> {
     // Initialize result struct
     let mut result = BootstrapEngineResult {
+        fitted_params: Vec::new(),
         success_rate: 0.0,
         parameter_samples: Vec::new(),
         rmse_samples: Vec::new(),
@@ -541,6 +516,9 @@ pub fn parametric_bootstrap(
         ar1_coef: f64::NAN,
         ar1_sigma2: f64::NAN,
     };
+
+    // The scale of the original data, kept for every refit
+    let range = crate::optimizer::value_range(observed);
 
     // Step 1: Initial optimization on original data
     let initial_fit = match perform_initial_optimization(
@@ -553,6 +531,7 @@ pub fn parametric_bootstrap(
         optimizer,
         fallback_strategy,
         max_retries,
+        range,
     ) {
         Ok(fit) => fit,
         Err(e) => {
@@ -560,6 +539,7 @@ pub fn parametric_bootstrap(
             return Ok(result);
         }
     };
+    result.fitted_params = initial_fit.params.clone();
 
     // Compute fitted values (shape output in [0, 1])
     let fitted_normalized = match crate::shape_functions::eval_shape(
@@ -576,7 +556,7 @@ pub fn parametric_bootstrap(
     };
 
     // Scale fitted to data range for proper residual computation
-    let fitted = scale_fitted_to_observed(observed, &fitted_normalized);
+    let fitted = scale_to_range(&fitted_normalized, range);
 
     // Compute residuals in proper data scale
     let residuals: Vec<f64> = observed
@@ -587,8 +567,6 @@ pub fn parametric_bootstrap(
 
     // Step 2: Bootstrap resampling
     // CRITICAL: Use OPTIMIZED parameters from initial fit as anchors for all bootstrap iterations
-    // The grid search is centered at initial_fit.params (the optimized solution) to ensure that
-    // parameter variation comes from resampled residuals, not from random grid search anchoring
     let run_iter = |i: usize| {
         let mut local_rng = iteration_rng(seed, i);
         perform_bootstrap_iteration(
@@ -602,6 +580,7 @@ pub fn parametric_bootstrap(
             optimizer,
             fallback_strategy,
             max_retries,
+            range,
             &mut local_rng,
         )
     };
@@ -643,7 +622,7 @@ struct OptimizationResult {
 ///
 /// Note: `optimizer`, `fallback_strategy`, and `max_retries` are retained for
 /// R FFI compatibility while bootstrap optimization delegates to
-/// `optimizer::optimize_fast_bootstrap_wide`.
+/// `optimizer::optimize_on_scale`.
 #[allow(clippy::too_many_arguments)]
 pub fn block_bootstrap(
     observed: &[f64],
@@ -662,6 +641,7 @@ pub fn block_bootstrap(
 ) -> Result<BootstrapEngineResult, String> {
     // Initialize result struct
     let mut result = BootstrapEngineResult {
+        fitted_params: Vec::new(),
         success_rate: 0.0,
         parameter_samples: Vec::new(),
         rmse_samples: Vec::new(),
@@ -672,6 +652,9 @@ pub fn block_bootstrap(
         ar1_coef: f64::NAN,
         ar1_sigma2: f64::NAN,
     };
+
+    // The scale of the original data, kept for every refit
+    let range = crate::optimizer::value_range(observed);
 
     // Step 1: Initial optimization on original data
     let initial_fit = match perform_initial_optimization(
@@ -684,6 +667,7 @@ pub fn block_bootstrap(
         optimizer,
         fallback_strategy,
         max_retries,
+        range,
     ) {
         Ok(fit) => fit,
         Err(e) => {
@@ -691,6 +675,7 @@ pub fn block_bootstrap(
             return Ok(result);
         }
     };
+    result.fitted_params = initial_fit.params.clone();
 
     // Compute fitted values
     let fitted_normalized = match crate::shape_functions::eval_shape(
@@ -707,7 +692,7 @@ pub fn block_bootstrap(
     };
 
     // Scale fitted to data range
-    let fitted = scale_fitted_to_observed(observed, &fitted_normalized);
+    let fitted = scale_to_range(&fitted_normalized, range);
 
     // Compute residuals
     assert_eq!(
@@ -766,6 +751,7 @@ pub fn block_bootstrap(
             optimizer,
             fallback_strategy,
             max_retries,
+            range,
         )
         .ok()
         .map(|res| BootstrapSample {
@@ -819,7 +805,7 @@ fn resample_blocks(residuals: &[f64], block_size: usize, rng: &mut impl Rng) -> 
 ///
 /// `_optimizer`, `_fallback_strategy`, and `_max_retries` are retained for R FFI
 /// parity; optimization currently delegates unconditionally to
-/// `optimizer::optimize_fast_bootstrap_wide` (51 points per dimension, ±200% range).
+/// `optimizer::optimize_on_scale`, as `sm_optim()` does.
 #[allow(clippy::too_many_arguments)]
 fn perform_initial_optimization(
     observed: &[f64],
@@ -831,27 +817,26 @@ fn perform_initial_optimization(
     _optimizer: &str,
     _fallback_strategy: &str,
     _max_retries: usize,
+    range: (f64, f64),
 ) -> std::result::Result<OptimizationResult, String> {
-    // Use refined grid search in original data space for bootstrap iterations:
-    // 51 points per dimension (2,601 total for 2D) with ±200% range to cover
-    // the parameter space without boundary issues.
     let objective_func = crate::optimizer::create_objective(objective)
         .map_err(|e| format!("Failed to create objective: {}", e))?;
 
-    let opt_result = crate::optimizer::optimize_fast_bootstrap_wide(
+    let opt_result = crate::optimizer::optimize_on_scale(
         observed,
         depths,
         initial_params,
         shape_family,
         ascending,
         objective_func,
+        range,
     )
     .map_err(|e| format!("Optimization failed: {}", e))?;
 
     // Compute diagnostics: eval_shape returns [0, 1], scale to observed range
     let fitted_normalized =
         crate::shape_functions::eval_shape(shape_family, depths, &opt_result.params, ascending)?;
-    let fitted = scale_fitted_to_observed(observed, &fitted_normalized);
+    let fitted = scale_to_range(&fitted_normalized, range);
 
     let rmse = crate::objective::rmse(observed, &fitted);
     let r2 = crate::objective::r_squared(observed, &fitted);
@@ -877,6 +862,7 @@ fn perform_bootstrap_iteration(
     optimizer: &str,
     fallback_strategy: &str,
     max_retries: usize,
+    range: (f64, f64),
     rng: &mut impl Rng,
 ) -> Option<BootstrapSample> {
     // Resample residuals
@@ -902,6 +888,7 @@ fn perform_bootstrap_iteration(
         optimizer,
         fallback_strategy,
         max_retries,
+        range,
     ) {
         Ok(result) => Some(BootstrapSample {
             params: result.params,
@@ -948,14 +935,13 @@ mod tests {
     }
 
     #[test]
-    fn test_compute_hessian_standard_errors_well_conditioned() {
+    fn test_covariance_from_curvature_well_conditioned() {
         let hessian = vec![vec![4.0, 1.0], vec![1.0, 4.0]];
-        let res = compute_hessian_standard_errors(&hessian, 12).unwrap();
+        let res = covariance_from_curvature(&hessian, 1.2).unwrap();
 
-        assert_eq!(res.method, "hessian");
         assert_eq!(res.std_errors.len(), 2);
 
-        // inv([[4, 1], [1, 4]]) = [[4/15, -1/15], [-1/15, 4/15]], scaled by 12/10 = 1.2
+        // inv([[4, 1], [1, 4]]) = [[4/15, -1/15], [-1/15, 4/15]], scaled by 1.2
         let expected_diag: f64 = (4.0 / 15.0) * 1.2;
         let expected_off: f64 = (-1.0 / 15.0) * 1.2;
         let expected_se = expected_diag.sqrt();
@@ -972,19 +958,19 @@ mod tests {
     }
 
     #[test]
-    fn test_compute_hessian_standard_errors_rejects_invalid_matrices() {
+    fn test_covariance_from_curvature_rejects_invalid_matrices() {
         let empty: Vec<Vec<f64>> = vec![];
-        assert!(compute_hessian_standard_errors(&empty, 10)
+        assert!(covariance_from_curvature(&empty, 1.0)
             .unwrap_err()
             .contains("Empty"));
 
         let non_square = vec![vec![1.0, 0.0], vec![0.0]];
-        assert!(compute_hessian_standard_errors(&non_square, 10)
+        assert!(covariance_from_curvature(&non_square, 1.0)
             .unwrap_err()
             .contains("not square"));
 
         let singular = vec![vec![1.0, 2.0], vec![2.0, 4.0]];
-        assert!(compute_hessian_standard_errors(&singular, 10)
+        assert!(covariance_from_curvature(&singular, 1.0)
             .unwrap_err()
             .contains("singular"));
     }
@@ -1038,6 +1024,17 @@ mod tests {
             assert!(res.correlations.is_none());
             assert!(res.uncertainty_method.is_none());
         }
+    }
+
+    #[test]
+    fn ar1_residuals_keep_the_residual_mean() {
+        let m = AR1Model {
+            phi: 0.9,
+            sigma2: 1.0,
+            mean_residual: 2.0,
+        };
+        let r = reconstruct_residuals_from_innovations(&m, &[0.0; 100]);
+        assert!(r.iter().all(|v| (v - 2.0).abs() < 1e-12));
     }
 
     #[test]
@@ -1420,6 +1417,7 @@ mod tests {
         };
         let samples = vec![Some(sample(1.0)), None, Some(sample(2.0)), None, None];
         let mut res = BootstrapEngineResult {
+            fitted_params: Vec::new(),
             success_rate: 0.0,
             parameter_samples: Vec::new(),
             rmse_samples: Vec::new(),

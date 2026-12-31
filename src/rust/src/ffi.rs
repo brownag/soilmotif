@@ -332,28 +332,17 @@ fn optimize_profile_rust_flexible(
     algorithm: &str,
 ) -> savvy::Result<Sexp> {
     let _ = algorithm; // accepted for API compatibility; Nelder-Mead with fallback is always used
-    let init = initial_params.as_slice_f64();
-    let objective = match optimizer::create_objective(objective_type) {
-        Ok(o) => o,
-        Err(e) => {
-            eprintln!("Failed to create objective '{}': {}", objective_type, e);
-            return reals(init);
-        }
-    };
-    match optimizer::optimize_with_fallback(
+    let objective = optimizer::create_objective(objective_type).map_err(savvy::Error::new)?;
+    let fit = optimizer::optimize_with_fallback(
         observed.as_slice_f64(),
         x.as_slice_f64(),
-        init,
+        initial_params.as_slice_f64(),
         shape_type,
         ascending,
         objective,
-    ) {
-        Ok(r) => reals(&r.params),
-        Err(e) => {
-            eprintln!("Optimization failed: {}", e);
-            reals(init)
-        }
-    }
+    )
+    .map_err(savvy::Error::new)?;
+    reals(&fit.params)
 }
 
 /// Optimize with uncertainty quantification.
@@ -370,25 +359,8 @@ fn optimize_with_uncertainty_rust(
     uncertainty_method: &str,
 ) -> savvy::Result<Sexp> {
     let init = initial_params.as_slice_f64();
-    let failure = |e: String| -> savvy::Result<Sexp> {
-        named_list(vec![
-            ("params", reals(init)?),
-            ("std_errors", reals(&[])?),
-            ("cov_matrix", NullSexp.into()),
-            ("correlations", NullSexp.into()),
-            ("converged", logical(false)?),
-            ("final_cost", real(f64::NAN)?),
-            ("error", string(&e)?),
-        ])
-    };
-    let objective = match optimizer::create_objective(objective_type) {
-        Ok(o) => o,
-        Err(e) => {
-            eprintln!("Failed to create objective '{}': {}", objective_type, e);
-            return failure(e);
-        }
-    };
-    match optimizer::optimize_with_uncertainty(
+    let objective = optimizer::create_objective(objective_type).map_err(savvy::Error::new)?;
+    let r = optimizer::optimize_with_uncertainty(
         observed.as_slice_f64(),
         x.as_slice_f64(),
         init,
@@ -396,29 +368,23 @@ fn optimize_with_uncertainty_rust(
         ascending,
         objective,
         uncertainty_method,
-    ) {
-        Ok(r) => {
-            let n = r.params.len();
-            named_list(vec![
-                ("params", reals(&r.params)?),
-                (
-                    "std_errors",
-                    reals(&r.std_errors.clone().unwrap_or_default())?,
-                ),
-                ("cov_matrix", nested_matrix_sexp(r.cov_matrix.as_ref(), n)?),
-                (
-                    "correlations",
-                    nested_matrix_sexp(r.correlations.as_ref(), n)?,
-                ),
-                ("converged", logical(r.converged)?),
-                ("final_cost", real(r.final_cost)?),
-            ])
-        }
-        Err(e) => {
-            eprintln!("Optimization with uncertainty failed: {}", e);
-            failure(e)
-        }
-    }
+    )
+    .map_err(savvy::Error::new)?;
+    let n = r.params.len();
+    named_list(vec![
+        ("params", reals(&r.params)?),
+        (
+            "std_errors",
+            reals(&r.std_errors.clone().unwrap_or_default())?,
+        ),
+        ("cov_matrix", nested_matrix_sexp(r.cov_matrix.as_ref(), n)?),
+        (
+            "correlations",
+            nested_matrix_sexp(r.correlations.as_ref(), n)?,
+        ),
+        ("converged", logical(r.converged)?),
+        ("final_cost", real(r.final_cost)?),
+    ])
 }
 
 /// Parametric bootstrap engine.
@@ -581,6 +547,7 @@ fn bootstrap_engine_rust(
     }
 
     named_list(vec![
+        ("fitted_params", reals(&res.fitted_params)?),
         ("success_rate", real(res.success_rate)?),
         ("parameter_samples", samples.into()),
         ("rmse_samples", reals(&res.rmse_samples)?),

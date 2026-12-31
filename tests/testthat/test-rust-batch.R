@@ -299,3 +299,14 @@ test_that("batch_optimize_profiles infers default depth vector", {
   expect_s3_class(result, "batch_result")
   expect_equal(result$failed_count, 0)
 })
+
+test_that("one bad profile fails alone, and every default shape runs", {
+  pk <- 10 + 20 * sm_shape_peak(1:200, c(100, 30))
+  r <- sm_batch_optimize_profiles(list(pk, pk[1:50], pk), list(c(90, 25)), shape_type = "peak")
+  expect_equal(sm_batch_get(r, "failed_ids"), 2)
+  expect_equal(sm_batch_get_failed(r)$profile_id, 2)
+  expect_equal(r$params[[3]], c(100, 30), tolerance = 1e-2)
+  for (s in c("uniform", "gradational", "exponential", "wetting_front", "abrupt", "peak", "minimax")) {
+    expect_length(sm_batch_get(sm_batch_optimize_profiles(list(pk), shape_type = s), "failed_ids"), 0)
+  }
+})

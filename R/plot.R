@@ -27,7 +27,7 @@
 #' # With bootstrap uncertainty
 #' boot <- sm_optim_bootstrap(clay_data, depths = 1:200,
 #'                           initial_params = c(40, 60),
-#'                           shape_family = "sigmoid", n_bootstrap = 100)
+#'                           shape_family = "sigmoid", ascending = TRUE, n_bootstrap = 100)
 #' plot(fit, bootstrap_result = boot)
 #' }
 plot.soilmotif_optimization <- function(x, bootstrap_result = NULL,
@@ -65,10 +65,7 @@ plot.soilmotif_optimization <- function(x, bootstrap_result = NULL,
     xlim <- range(c(observed, fitted), na.rm = TRUE)
     if (!is.null(bootstrap_result) && bootstrap_result$n_successful > 0) {
       # Include bootstrap predictions in range calculation
-      shape_fun <- .get_shape_function(shape_family)
-      boot_preds <- apply(bootstrap_result$param_samples, 1, function(params) {
-        sm_motif(depths, params, FUN = shape_fun)
-      })
+      boot_preds <- .predict_bootstrap(bootstrap_result, observed, depths)
       if (is.matrix(boot_preds)) {
         xlim <- range(c(xlim, boot_preds), na.rm = TRUE)
       }
@@ -90,10 +87,7 @@ plot.soilmotif_optimization <- function(x, bootstrap_result = NULL,
 
   # Add confidence bands first (behind everything else)
   if (!is.null(bootstrap_result) && bootstrap_result$n_successful > 0) {
-    shape_fun <- .get_shape_function(shape_family)
-    boot_preds <- apply(bootstrap_result$param_samples, 1, function(params) {
-      sm_motif(depths, params, FUN = shape_fun)
-    })
+    boot_preds <- .predict_bootstrap(bootstrap_result, observed, depths)
 
     if (is.matrix(boot_preds)) {
       # Calculate confidence intervals
@@ -139,7 +133,7 @@ plot.soilmotif_optimization <- function(x, bootstrap_result = NULL,
 #' \dontrun{
 #' clay_data <- sm_motif(1:200, c(40, 60))
 #' fit <- sm_optim(clay_data, c(40, 60), use_rust = TRUE)
-#' plot_data <- extract_plot_data(fit)
+#' plot_data <- sm_extract_plot_data(fit)
 #' str(plot_data)
 #' }
 sm_extract_plot_data <- function(optimization_result, bootstrap_result = NULL, depths = NULL) {
@@ -147,7 +141,7 @@ sm_extract_plot_data <- function(optimization_result, bootstrap_result = NULL, d
   if (!is.list(optimization_result) || is.null(optimization_result$observed)) {
     stop("Expected object of class 'soilmotif_optimization'")
   }
-  observed <- optimization_result$observed
+  observed <- scale_data <- optimization_result$observed
   fitted <- optimization_result$fitted
   shape_family <- optimization_result$shape_family
   params <- optimization_result$params
@@ -164,7 +158,7 @@ sm_extract_plot_data <- function(optimization_result, bootstrap_result = NULL, d
     } else {
       # Interpolate/re-evaluate
       observed <- approx(original_depths, observed, depths, rule = 2)$y
-      fitted <- sm_motif(depths, params, FUN = shape_fun)
+      fitted <- .predict_fit(optimization_result, depths)
     }
   }
 
@@ -178,10 +172,7 @@ sm_extract_plot_data <- function(optimization_result, bootstrap_result = NULL, d
 
   # Add bootstrap uncertainty if available
   if (!is.null(bootstrap_result) && bootstrap_result$n_successful > 0) {
-    shape_fun <- .get_shape_function(shape_family)
-    boot_preds <- apply(bootstrap_result$param_samples, 1, function(params) {
-      sm_motif(depths, params, FUN = shape_fun)
-    })
+    boot_preds <- .predict_bootstrap(bootstrap_result, scale_data, depths)
 
     if (is.matrix(boot_preds)) {
       result$ci_lower <- apply(boot_preds, 1, quantile, 0.025, na.rm = TRUE)
@@ -261,8 +252,8 @@ sm_plot_fuzzy_horizons <- function(fuzzy_result, type = "heatmap", ...) {
 #' clay_data <- sm_motif(1:200, c(40, 60)) + rnorm(200, 0, 3)
 #' boot <- sm_optim_bootstrap(clay_data, depths = 1:200,
 #'                           initial_params = c(40, 60),
-#'                           shape_family = "sigmoid", n_bootstrap = 100)
-#' plot_bootstrap_params(boot)
+#'                           shape_family = "sigmoid", ascending = TRUE, n_bootstrap = 100)
+#' sm_plot_bootstrap_params(boot)
 #' }
 sm_plot_bootstrap_params <- function(x, type = "histogram", ...) {
   if (x$n_successful == 0) {
@@ -317,7 +308,7 @@ sm_plot_bootstrap_params <- function(x, type = "histogram", ...) {
 #' \dontrun{
 #' clay_data <- sm_motif(1:200, c(40, 60)) + rnorm(200, 0, 3)
 #' fit <- sm_optim(clay_data, c(40, 60), use_rust = TRUE)
-#' plot_residuals(fit)
+#' sm_plot_residuals(fit)
 #' }
 sm_plot_residuals <- function(x, ...) {
   # Extract data from soilmotif_optimization list

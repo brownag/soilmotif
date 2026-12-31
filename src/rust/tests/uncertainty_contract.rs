@@ -153,7 +153,6 @@ fn golden_uncertainty_draws_replay_matches_fixture() {
         .collect();
     let n_params = g["param_names"].as_array().unwrap().len();
     let atol = g["atol"].as_f64().unwrap();
-    let rtol = g["rtol"].as_f64().unwrap();
 
     for parallel in [false, true] {
         let res = parametric_bootstrap(
@@ -182,7 +181,7 @@ fn golden_uncertainty_draws_replay_matches_fixture() {
             for (j, &val) in draw.iter().enumerate() {
                 let expected = expected_values[i * n_params + j];
                 assert!(
-                    approx_eq(val, expected, atol, rtol),
+                    approx_eq(val, expected, 1e-6, 1e-6),
                     "parallel={parallel} draw={i} param={j}: got {val}, expected {expected}"
                 );
             }
@@ -264,4 +263,72 @@ fn golden_uncertainty_draws_consumable_by_core_quantiles() {
 
     assert!(p50[0] > p50[n_depths - 1]);
     assert!(p90[5] - p10[5] > 0.0);
+}
+/// Reference: R 4.6 `nls()` on the same data and model,
+/// `summary(fit)$coefficients` = 30.00741 (1.048788), 69.71425 (1.047090).
+#[test]
+fn standard_errors_match_r_nls() {
+    use soilmotif_r::optimizer::{create_objective, optimize_with_uncertainty};
+
+    let g = golden();
+    let depths = f64_vec(&g["depths"]);
+    let observed = f64_vec(&g["inputs"]["observed"]);
+    let run = |objective: &str, method: &str| {
+        optimize_with_uncertainty(
+            &observed,
+            &depths,
+            &[30.0, 70.0],
+            "wetting_front",
+            false,
+            create_objective(objective).unwrap(),
+            method,
+        )
+        .unwrap()
+    };
+    for objective in ["rmse", "sse"] {
+        let fit = run(objective, "fisher");
+        let se = fit.std_errors.unwrap();
+        assert!((fit.params[0] - 30.00741).abs() < 1e-3);
+        assert!((fit.params[1] - 69.71425).abs() < 1e-3);
+        assert!((se[0] - 1.048788).abs() < 1e-3, "{objective}: {se:?}");
+        assert!((se[1] - 1.047090).abs() < 1e-3, "{objective}: {se:?}");
+        // second-order term of a small-residual problem
+        for (h, f) in run(objective, "hessian").std_errors.unwrap().iter().zip(se) {
+            assert!((h / f - 1.0).abs() < 0.1, "{h} vs {f}");
+        }
+    }
+}
+#[test]
+fn bootstrap_spread_matches_the_standard_errors() {
+    let g = golden();
+    let depths = f64_vec(&g["depths"]);
+    let observed = f64_vec(&g["inputs"]["observed"]);
+    let res = parametric_bootstrap(
+        &observed,
+        &depths,
+        &[30.0, 70.0],
+        "wetting_front",
+        false,
+        "rmse",
+        "auto",
+        2000,
+        Some(1),
+        "strict",
+        3,
+        true,
+    )
+    .unwrap();
+    // nls estimates and standard errors, see standard_errors_match_r_nls
+    for (j, (est, se)) in [(30.00741, 1.048788), (69.71425, 1.047090)]
+        .iter()
+        .enumerate()
+    {
+        let v: Vec<f64> = res.parameter_samples.iter().map(|p| p[j]).collect();
+        let n = v.len() as f64;
+        let mean = v.iter().sum::<f64>() / n;
+        let sd = (v.iter().map(|x| (x - mean).powi(2)).sum::<f64>() / n).sqrt();
+        assert!((res.fitted_params[j] - est).abs() < 1e-3);
+        assert!((mean - est).abs() < 0.5 * se, "{mean} vs {est}");
+        assert!((sd / se - 1.0).abs() < 0.25, "{sd} vs {se}");
+    }
 }

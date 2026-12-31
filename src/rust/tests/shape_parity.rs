@@ -1411,7 +1411,7 @@ fn wetting_front_reversed_params_match_legacy() {
 }
 
 #[test]
-fn objectives_and_fisher_match_prechange_baselines() {
+fn objectives_match_prechange_baselines() {
     use soilmotif_r::objective::*;
     use soilmotif_r::optimizer::*;
 
@@ -1492,34 +1492,4 @@ fn objectives_and_fisher_match_prechange_baselines() {
         want_q,
         "objective::quantile_loss",
     );
-
-    let fit = optimize_with_uncertainty(
-        &pred,
-        D1,
-        &[25.0, 110.0],
-        "gradational",
-        true,
-        create_objective("rmse").unwrap(),
-        "fisher",
-    )
-    .unwrap();
-    let want_params = [48.74999972951164, 111.25000033630218];
-    let want_se = [0.3390767754780627, 0.3390899704631947];
-    let want_cov = [
-        [0.11497305966860054, -0.0656541842760435],
-        [-0.0656541842760435, 0.11498200806873027],
-    ];
-    let want_corr = [[1.0, -0.571017503304142], [-0.571017503304142, 1.0]];
-    check(fit.final_cost, 1.29903810567666440e-2, "fisher final_cost");
-    let se = fit.std_errors.as_ref().unwrap();
-    let cov = fit.cov_matrix.as_ref().unwrap();
-    let corr = fit.correlations.as_ref().unwrap();
-    for i in 0..2 {
-        check(fit.params[i], want_params[i], "fisher params");
-        check(se[i], want_se[i], "fisher std_errors");
-        for j in 0..2 {
-            check(cov[i][j], want_cov[i][j], "fisher cov_matrix");
-            check(corr[i][j], want_corr[i][j], "fisher correlations");
-        }
-    }
 }

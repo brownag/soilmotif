@@ -13,7 +13,7 @@
 #' @param shape_family Character string specifying the shape function family
 #'   (e.g., "sigmoid", "exponential", "uniform")
 #' @param objective Character string specifying the objective function ("rmse", "sse", "mae", "r2")
-#' @param optimizer Character string specifying the optimization algorithm ("auto", "nelder_mead", "lbfgs", etc.)
+#' @param optimizer Accepted for compatibility; every fit uses the same optimizer as `sm_optim(use_rust = TRUE)`
 #' @param n_bootstrap Integer number of bootstrap samples (default: 1000)
 #' @param method Character string specifying bootstrap method: "auto" (default, select based on data size),
 #'   "parametric" (resample residuals independently), "sieve" (AR(1) model-based resampling),
@@ -25,10 +25,10 @@
 #'   Only applies when method="auto": if "auto", sieve falls back to parametric on AR(1) fit failure
 #' @param strict Logical controlling fallback behavior (deprecated in favor of fallback_strategy).
 #'   If TRUE and method="auto", falls back on AR(1) failure; if FALSE, errors (default: FALSE)
-#' @param max_retries Integer maximum retries per optimization (default: 3)
+#' @param max_retries Accepted for compatibility; fits are not retried
 #' @param parallel Logical whether to use parallel processing (default: TRUE)
 #' @param ascending Logical indicating whether the modeled profile increases with depth
-#'   (default: FALSE for backward compatibility)
+#'   (default: FALSE, unlike the shape functions and `sm_optim()`)
 #'
 #' @return A list with class "bootstrap_result" containing:
 #'   \item{param_samples}{Matrix of parameter samples (n_successful x n_params)}
@@ -43,7 +43,8 @@
 #'   \item{ar1_sigma2}{AR(1) innovation variance sigma^2 (if sieve method used), or NA.
 #'     Represents the variance of innovations: sigma^2 = gamma_0(1 - phi^2)}
 #'   \item{summary}{List with summary statistics (means, sds, cis)}
-#'   \item{original_fit}{List with original optimization results}
+#'   \item{original_fit}{Fit to the original data: params, rmse, r2, aic and converged}
+#'   \item{observed, depths}{The input data}
 #'   \item{settings}{List with function call settings}
 #'
 #' @details
@@ -81,14 +82,15 @@
 #' \dontrun{
 #' # Example with sigmoid shape and default auto method selection
 #' depths <- 1:200
-#' observed <- sm_motif(depths, c(100, 20, 0.1, 50)) + rnorm(200, 0, 5)
+#' observed <- 10 + 30 * sm_shape_sigmoid(depths, c(40, 100)) + rnorm(200, 0, 2)
 #'
 #' # Use automatic method selection (sparse data -> parametric, dense -> sieve)
 #' result <- sm_optim_bootstrap(
 #'   observed = observed,
 #'   depths = depths,
-#'   initial_params = c(100, 20, 0.1, 50),
+#'   initial_params = c(30, 120),
 #'   shape_family = "sigmoid",
+#'   ascending = TRUE,
 #'   n_bootstrap = 100
 #' )
 #'
@@ -96,8 +98,9 @@
 #' result_sieve <- sm_optim_bootstrap(
 #'   observed = observed,
 #'   depths = depths,
-#'   initial_params = c(100, 20, 0.1, 50),
+#'   initial_params = c(30, 120),
 #'   shape_family = "sigmoid",
+#'   ascending = TRUE,
 #'   method = "sieve",
 #'   n_bootstrap = 100
 #' )
@@ -106,8 +109,9 @@
 #' result_block <- sm_optim_bootstrap(
 #'   observed = observed,
 #'   depths = depths,
-#'   initial_params = c(100, 20, 0.1, 50),
+#'   initial_params = c(30, 120),
 #'   shape_family = "sigmoid",
+#'   ascending = TRUE,
 #'   method = "block",
 #'   n_bootstrap = 100
 #' )
@@ -210,6 +214,11 @@ sm_optim_bootstrap <- function(
 
   # Process the raw Rust result into R-friendly format
   result_list <- .process_bootstrap_result(rust_result, initial_params, n_bootstrap)
+  result_list$original_fit <- .bootstrap_original_fit(
+    rust_result$fitted_params, observed, depths, shape_family, ascending
+  )
+  result_list$observed <- observed
+  result_list$depths <- depths
 
   # Add the S3 class to the returned list
   class(result_list) <- "bootstrap_result"
@@ -434,15 +443,6 @@ sm_optim_bootstrap <- function(
     )
   }
 
-  # Original fit (placeholder - would need to be computed)
-  original_fit <- list(
-    params = initial_params,  # This should be the actual fitted params
-    rmse = NA_real_,
-    r2 = NA_real_,
-    aic = NA_real_,
-    converged = TRUE
-  )
-
   list(
     param_samples = param_samples,
     rmse_samples = rmse_samples,
@@ -453,8 +453,26 @@ sm_optim_bootstrap <- function(
     n_failed = n_failed,
     success_rate = n_successful / n_bootstrap,
     summary = summary,
-    original_fit = original_fit,
     message = rust_result$message
+  )
+}
+
+# Diagnostics of the fit to the original data, with the AIC the samples use
+.bootstrap_original_fit <- function(params, observed, depths, shape_family, ascending) {
+  if (length(params) == 0) {
+    return(list(params = NULL, rmse = NA_real_, r2 = NA_real_, aic = NA_real_,
+                converged = FALSE))
+  }
+  fitted <- sm_motif(observed, params, FUN = .get_shape_function(shape_family),
+                     ascending = ascending, depths = depths)
+  sse <- sum((observed - fitted)^2)
+  n <- length(observed)
+  list(
+    params = params,
+    rmse = sqrt(sse / n),
+    r2 = 1 - sse / sum((observed - mean(observed))^2),
+    aic = n * (1 + log(2 * pi * sse / n)) + 2 * length(params),
+    converged = TRUE
   )
 }
 

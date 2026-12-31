@@ -157,7 +157,6 @@ pub fn batch_optimize_sequential(
             }
             Err(e) => {
                 let error_msg = format!("Optimization failed: {}", e);
-                eprintln!("Profile {}: {}", i, error_msg);
                 builder = builder.add_failure(i, error_msg);
             }
         }

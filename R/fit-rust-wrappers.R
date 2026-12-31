@@ -225,76 +225,13 @@ optimize_profile_rust_flexible <- function(observed, x, initial_params,
   # Map sigmoid to wetting_front for Rust backend
   rust_shape_type <- if (shape_type == "sigmoid") "wetting_front" else shape_type
 
-  tryCatch({
-    result <- .Call(savvy_optimize_profile_rust_flexible__impl, as.numeric(observed),
-                    as.numeric(x),
-                    as.numeric(initial_params),
-                    as.character(rust_shape_type),
-                    as.logical(ascending),
-                    as.character(objective_type),
-                    as.character(algorithm))
-    as.numeric(result)
-  }, error = function(e) {
-    warning("Rust optimization failed: ", e$message,
-            "; returning initial parameters")
-    initial_params
-  })
-}
-
-#' Rust-backed optimization with R dispatch logic
-#'
-#' @param x numeric. Data vector (observed property)
-#' @param X numeric. Initial parameters for shape function
-#' @param FUN function. Shape function to fit
-#' @param OPTFUN function. Objective function (sm_optim_rmse or sm_optim_ssq)
-#' @param ascending logical. Shape direction (TRUE = increasing)
-#' @param use_rust logical. If TRUE, use Rust backend when available
-#' @param ... additional arguments (currently unused)
-#'
-#' @return numeric vector of optimized parameters
-#' @keywords internal
-sm_optim_dispatch <- function(x, X, FUN = sm_shape_sigmoid,
-                              OPTFUN = sm_optim_rmse,
-                              ascending = TRUE,
-                              use_rust = FALSE, ...) {
-  if (!use_rust) {
-    # Existing R implementation
-    return(sm_optim_r_impl(x, X, FUN = FUN, OPTFUN = OPTFUN, ...))
-  }
-  
-  # Check if Rust backend is available
-  if (!sm_rust_backend_available()) {
-    warning("Rust backend not available; falling back to R")
-    return(sm_optim_r_impl(x, X, FUN = FUN, OPTFUN = OPTFUN, ...))
-  }
-  
-  # Determine objective type from OPTFUN
-  objective_type <- if (identical(OPTFUN, sm_optim_ssq)) "sse" else "rmse"
-  
-  # Determine shape type from FUN
-  shape_type <- deparse(substitute(FUN))
-  shape_type <- gsub("^sm_shape_", "", shape_type)
-  
-  # Determine depth vector
-  depth_vector <- seq_along(x)
-  
-  # Call Rust implementation with flexible objectives
-  result <- tryCatch({
-    optimize_profile_rust_flexible(
-      observed = x,
-      x = depth_vector,
-      initial_params = X,
-      shape_type = shape_type,
-      ascending = ascending,
-      objective_type = objective_type,
-      algorithm = "auto"
-    )
-  }, error = function(e) {
-    warning("Rust optimization failed: ", e$message, "; falling back to R")
-    sm_optim_r_impl(x, X, FUN = FUN, OPTFUN = OPTFUN, ...)
-  })
-  
-  result
+  as.numeric(.Call(savvy_optimize_profile_rust_flexible__impl, as.numeric(observed),
+                   as.numeric(x),
+                   as.numeric(initial_params),
+                   as.character(rust_shape_type),
+                   as.logical(ascending),
+                   as.character(objective_type),
+                   as.character(algorithm)))
 }
 
 #' Compare R and Rust implementations side-by-side
@@ -315,7 +252,7 @@ sm_optim_dispatch <- function(x, X, FUN = sm_shape_sigmoid,
 #' \dontrun{
 #'   # Compare R vs Rust for a simple profile
 #'   observed <- c(rep(10, 50), seq(10, 40, length.out = 100), rep(40, 50))
-#'   comp <- compare_r_vs_rust(observed, c(100, 20))
+#'   comp <- soilmotif:::sm_compare_r_vs_rust(observed, c(100, 20))
 #'   print(comp$passed)  # Should be TRUE if implementations match
 #' }
 sm_compare_r_vs_rust <- function(x, X, FUN = sm_shape_sigmoid,
@@ -348,23 +285,15 @@ sm_compare_r_vs_rust <- function(x, X, FUN = sm_shape_sigmoid,
 
   rust_start <- Sys.time()
   tryCatch({
-    # Determine objective and shape types for Rust
-    objective_type <- if (identical(OPTFUN, sm_optim_ssq)) "sse" else "rmse"
-    shape_type <- deparse(substitute(FUN))
-    shape_type <- gsub("^sm_shape_", "", shape_type)
-    depth_vector <- seq_along(x)
-
-    rust_params <- optimize_profile_rust_flexible(
-      observed = x,
-      x = depth_vector,
-      initial_params = X,
-      shape_type = shape_type,
-      ascending = TRUE,
-      objective_type = objective_type,
-      algorithm = "auto"
-    )
-
-    rust_result <- sm_motif(x, rust_params, FUN = FUN, ...)
+    depths <- list(...)$depths
+    if (is.null(depths)) depths <- seq_along(x)
+    args <- list(...)
+    args$depths <- NULL
+    rust_fit <- do.call(.sm_optim_rust, c(
+      list(x, X, FUN = FUN, OPTFUN = OPTFUN, depths = depths, algorithm = "auto",
+           uncertainty_method = "none"), args))
+    rust_params <- rust_fit$params
+    rust_result <- rust_fit$fitted
     rust_time <- difftime(Sys.time(), rust_start, units = "secs")
 
     rust_rmse <- OPTFUN(rust_result, x)

@@ -20,8 +20,8 @@ Compatible with ggplot2 when installed.
 \dontrun{
 library(ggplot2)
 # After 03g implementation:
-# boundaries <- horizon_boundaries_mahalanobis(element_data)
-# horizon_data <- prepare_horizon_ggplot(boundaries)
+# boundaries <- sm_horizon_boundaries_mahalanobis(element_data)
+# horizon_data <- sm_prepare_horizon_ggplot(boundaries)
 # ggplot(horizon_data, aes(y = top)) +
 #   geom_rect(aes(ymin = top, ymax = bottom, xmin = -Inf, xmax = Inf),
 #             alpha = 0.1, fill = "gray") +
