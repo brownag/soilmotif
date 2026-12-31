@@ -6,37 +6,107 @@
 \title{Fit a Soil Property Shape Function}
 \usage{
 sm_motif(
-  x,
-  X,
+  observed,
+  params,
   FUN = sm_shape_sigmoid,
   ...,
-  ylim = c(1, 200),
-  as_function = FALSE
+  depths = NULL,
+  ylim = .DEFAULT_DEPTH_RANGE,
+  as_function = FALSE,
+  scale_method = c("proportional", "anchored"),
+  levels = range(observed)
 )
 
-sm_optim(x, X, ..., FUN = sm_shape_sigmoid, OPTFUN = sm_optim_rmse)
+sm_optim(
+  observed,
+  params,
+  ...,
+  FUN = sm_shape_sigmoid,
+  OPTFUN = sm_optim_rmse,
+  use_rust = FALSE,
+  compare = FALSE,
+  algorithm = "auto",
+  depths = NULL,
+  uncertainty_method = "none",
+  scale_method = c("proportional", "anchored"),
+  ylim = NULL
+)
 }
 \arguments{
-\item{x}{A continuous vector representing a soil property; e.g. spline output or otherwise made continuous (i.e. 1 unit intervals). See methods for spline/step interpolation.}
+\item{observed}{A continuous vector representing a soil property; e.g. spline output or otherwise made continuous (i.e. 1 unit intervals). See methods for spline/step interpolation.}
 
-\item{X}{Parameters for the shape function \code{FUN}}
+\item{params}{Parameters for the shape function \code{FUN}}
 
 \item{FUN}{Shape function. Defaults to \code{sm_shape_sigmoid()}}
 
 \item{...}{Additional arguments passed to \code{FUN}}
 
-\item{ylim}{numeric. Length 2 vector representing \code{Y} (depth) limits.}
+\item{depths}{numeric. Depth coordinates corresponding to observed values. The shape is evaluated at these depths.
+If NULL (default), \code{sm_motif()} evaluates every 1 cm over \code{ylim}, and \code{sm_optim()} assumes 1 cm spacing: \code{seq_along(observed)}.
+Must have the same length as observed if provided.}
 
-\item{as_function}{Return function that takes \code{Y} (depth) vector as input?}
+\item{ylim}{numeric. Length 2 vector representing depth limits for evaluation. \code{sm_optim()} fits every 1 cm
+over \code{ylim} if \code{depths} is not given.}
+
+\item{as_function}{Return function that takes depth vector as input?}
+
+\item{scale_method}{character. Scaling method for mapping shape output to observed range:
+\code{"proportional"} (default, preserves natural asymptotes on \code{[0, 1]}) or
+\code{"anchored"} (normalizes evaluated shape to observed min/max).}
+
+\item{levels}{numeric. Lower and upper level that the shape range \code{[0, 1]} is mapped to, by default the
+smallest and largest observed value. Use \code{levels = fit$levels} to redraw a curve fitted by \code{sm_optim()}.}
 
 \item{OPTFUN}{Objective function. Defaults to \code{sm_optim_rmse()}.}
+
+\item{use_rust}{logical. If TRUE, attempt to use high-performance Rust backend (if available). Defaults to FALSE.}
+
+\item{compare}{logical. If TRUE, run both R and Rust implementations and return comparison results. Defaults to FALSE.}
+
+\item{algorithm}{character. Accepted for compatibility: "auto" (default), "nelder_mead", "lbfgs", "particle_swarm", "simulated_annealing" or "newton_cg". The Rust backend uses Nelder-Mead from several starts, and a line search if there is one parameter to find.}
+
+\item{uncertainty_method}{character. Standard errors of the parameters: "none" (default), "hessian" or "fisher" (least squares covariance of parameters and levels, from second derivatives or from the Jacobian) or "jackknife" (leave one out). Needs \code{use_rust = TRUE}. The errors of the levels are in \code{level_errors}. A parameter at a limit of the search, such as a ramp that starts at the first depth, gets \code{NaN}. All three assume independent residuals; for autocorrelated residuals use \code{\link[=sm_optim_bootstrap]{sm_optim_bootstrap()}} with \code{method = "sieve"} or \code{"block"}.}
 }
 \value{
-numeric vector or function when \code{as_function=TRUE}
+numeric vector or function when \code{as_function=TRUE}. \code{sm_optim()} returns a list with the
+\code{fitted} curve, the shape parameters \code{params}, the lower and upper \code{levels}, and the input data
+and settings of the fit.
 }
 \description{
 Fit a Soil Property Shape Function
 }
+\details{
+\code{sm_optim()} fits \code{lower + (upper - lower) * shape(depth)}. It searches the shape parameters
+and, for each candidate, solves for the lower and upper level by least squares, so the levels
+can lie inside or outside the observed range. They lie far outside if the transition runs beyond the
+profile, and are then poorly known. \code{upper} is never below \code{lower}: if the data
+run against the direction set by \code{ascending}, the fitted curve is flat, with a warning, and
+\code{converged} is \code{FALSE}. Two cases keep the observed limits as levels: \code{sm_shape_uniform()},
+whose one parameter is the level, and \code{scale_method = "anchored"}.
+
+The search uses Nelder-Mead from \code{params} and from the best of a set of starts over the whole
+profile (for a single parameter: Brent's method on 0 to 1, or all depths for
+\code{sm_shape_abrupt()}). The width of \code{sm_shape_abrupt()} is not fitted below 0.1. A custom \code{FUN} is searched from \code{params} only.
+For sigmoid, wetting front and gradational shapes the two depths are returned in increasing
+order, and only \code{ascending} sets the direction.
+
+With \code{use_rust = TRUE} the built-in shapes are fitted by the Rust backend with
+\code{sm_optim_rmse} or \code{sm_optim_ssq} as the objective. A custom \code{FUN} or \code{OPTFUN}, or
+shape arguments other than \code{ascending}, are fitted in R with a warning.
+}
+\section{Parameter Semantics by Motif Type}{
+
+\itemize{
+\item \strong{Uniform:} Position of the constant between the lowest (0) and highest (1) observed value
+\item \strong{Gradational:} c(start_depth, end_depth); can be sorted
+\item \strong{Exponential:} c(surface_value, decay_rate); order matters. A fit returns 1 for the surface value, because the levels take its place
+\item \strong{Wetting Front:} c(inflection_start, inflection_end); can be sorted
+\item \strong{Abrupt:} c(discontinuity_depth, transition_width); order matters
+\item \strong{Peak:} c(depth_of_max, width, skewness); order matters
+\item \strong{MiniMax:} c(depth_min, width_min, depth_max, width_max); order matters
+}
+}
+
 \examples{
 clay_spline <- inverse.rle(structure(list(lengths = c(19, 8, 5, 3, 1, 2, 1,
                              1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 2, 1, 3, 4, 17, 7,
@@ -49,9 +119,17 @@ clay_spline <- inverse.rle(structure(list(lengths = c(19, 8, 5, 3, 1, 2, 1,
 plot(rep(c(0, 50), 100), 1:200, ylim = c(200, 0), type = "n")
 points(clay_spline, 1:200, pch = "+")
 lines(sm_motif(clay_spline, c(40, 60)), 1:200, col = "red", lty = 2)
-lines(sm_optim(clay_spline, c(40,60)), 1:200, col = "blue")
+fit <- sm_optim(clay_spline, c(40, 60))
+fit$params
+fit$levels
+lines(fit$fitted, 1:200, col = "blue")
 legend("bottomleft", c("Input", "Initial", "Optimized"),
        pch = c("+", NA, NA),
        lty = c(NA, 2, 1),
        col = c("BLACK","RED","BLUE"))
+}
+\seealso{
+\code{\link{sm_optim}}, \code{\link{sm_shape_uniform}}, \code{\link{sm_shape_gradational}}, \code{\link{sm_shape_exponential}}, \code{\link{sm_shape_sigmoid}}, \code{\link{sm_shape_abrupt}}, \code{\link{sm_shape_peak}}, \code{\link{sm_shape_minimax}}
+
+\code{\link{sm_motif}}, \code{\link{sm_shape_uniform}}, \code{\link{sm_shape_gradational}}, \code{\link{sm_shape_exponential}}, \code{\link{sm_shape_sigmoid}}, \code{\link{sm_shape_abrupt}}, \code{\link{sm_shape_peak}}, \code{\link{sm_shape_minimax}}
 }

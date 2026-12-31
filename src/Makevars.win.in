@@ -1,0 +1,40 @@
+TARGET = @TARGET@
+
+PROFILE = @PROFILE@
+FEATURE_FLAGS = @FEATURE_FLAGS@
+OFFLINE_FLAGS = @OFFLINE_FLAGS@
+
+# Add flags if necessary
+RUSTFLAGS = 
+
+TARGET_DIR = $(CURDIR)/rust/target
+LIBDIR = $(TARGET_DIR)/$(TARGET)/$(subst dev,debug,$(PROFILE))
+STATLIB = $(LIBDIR)/libsoilmotif_r.a
+PKG_LIBS = @LINK_FLAGS@ -L$(LIBDIR) -lsoilmotif_r -lws2_32 -ladvapi32 -luserenv -lbcrypt -lntdll -ldbghelp -lsynchronization
+
+# The linker that cargo uses for proc macros and build scripts. This and the
+# linker flags at the head of PKG_LIBS are filled in by configure.win.
+CARGO_LINKER = @CARGO_LINKER@
+
+all: $(SHLIB) clean_intermediate
+
+$(SHLIB): $(STATLIB)
+
+$(STATLIB):
+	export CARGO_HOME="$(CURDIR)/rust/cargo-home" && \
+	  export CARGO_TARGET_X86_64_PC_WINDOWS_GNU_LINKER="$(CARGO_LINKER)" && \
+	  export CC="$(CC)" && \
+	  export CFLAGS="$(CFLAGS)" && \
+	  export RUSTFLAGS="$(RUSTFLAGS)" && \
+	  @GCC_MOCK@ \
+	  echo "cargo build --target $(TARGET) --lib --profile $(PROFILE) $(FEATURE_FLAGS) --locked $(OFFLINE_FLAGS) -j 2" && \
+	  cd ./rust && cargo build --target $(TARGET) --lib --profile $(PROFILE) $(FEATURE_FLAGS) --locked $(OFFLINE_FLAGS) -j 2 --manifest-path Cargo.toml -p soilmotif-r --target-dir $(TARGET_DIR)
+
+clean_intermediate: $(SHLIB)
+	rm -f $(STATLIB)
+	rm -Rf ./rust/target ./rust/cargo-home ./rust/vendor ./rust/.cargo
+
+clean:
+	rm -Rf $(SHLIB) $(OBJECTS) $(STATLIB) ./rust/target ./rust/cargo-home ./rust/vendor ./rust/.cargo
+
+.PHONY: all clean_intermediate clean

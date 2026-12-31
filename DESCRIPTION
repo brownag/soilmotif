@@ -1,20 +1,35 @@
 Package: soilmotif
 Type: Package
-Version: 0.0.1
+Version: 0.1.0
 Title: Analyze, Fit, and Generalize Soil Depth Functions
 Authors@R: person(given="Andrew", family="Brown", email="brown.andrewg@gmail.com", role = c("aut", "cre"))
-Maintainer: Andrew G. Brown <brown.andrewg@gmail.com>
-Description: Fit generalized shape functions to soil property data that vary over depth. The parameters of shape functions are designed to provide simple terminology and intuitive descriptors for comparing the depth distributions of properties found in soils of different areas and as predicted by different types of models.
+Description: Fit generalized shape functions to soil property data that vary over depth. Includes automated model selection across seven motif types (uniform, gradational, exponential, wetting_front, abrupt, peak, minimax) and comprehensive data preprocessing for horizon data. The parameters of shape functions are designed to provide simple terminology and intuitive descriptors for comparing the depth distributions of properties found in soils of different areas and as predicted by different types of models.
 License: GPL (>= 3)
+Copyright: see inst/AUTHORS
 Encoding: UTF-8
 LazyData: true
 Depends: R (>= 4.1.0)
-RoxygenNote: 7.2.3
+SystemRequirements: Cargo (Rust's package manager), rustc (>= 1.85);
+    optional Arrow support requires rustc (>= 1.89) and SAVVY_FEATURES=arrow
+    at installation.
 Roxygen: list(markdown = TRUE)
 Imports: 
-    stats
+    graphics,
+    grDevices,
+    stats,
+    utils
 Suggests: 
     aqp,
+    broom,
+    dplyr,
+    ggplot2,
     mpspline2,
-    testthat (>= 3.0.0)
+    nanoarrow,
+    purrr,
+    testthat (>= 3.0.0),
+    tidyr,
+    knitr,
+    rmarkdown
 Config/testthat/edition: 3
+VignetteBuilder: knitr
+Config/roxygen2/version: 8.1.2
