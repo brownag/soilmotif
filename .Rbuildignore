@@ -24,7 +24,7 @@
 ^\.claude$
 ^CLAUDE\.md$
 ^Rplots\.pdf$
-^tools$
+^tools/vendor-rust\.sh$
 ^vignettes/README\.md$
 ^vignettes/.*\.R$
 ^src/rust/vendor$
