@@ -58,12 +58,14 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        # Linux uses the oldest supported Rust for each mode
+        # Linux uses the oldest supported Rust for each mode. On Windows, Rust before
+        # 1.101 links with the ld of Rtools, and later versions with their own LLD.
         include:
           - { os: ubuntu-latest, features: ffi, rust: "1.85.0" }
           - { os: ubuntu-latest, features: arrow, rust: "1.89.0" }
           - { os: macos-latest, features: ffi, rust: stable }
           - { os: macos-latest, features: arrow, rust: stable }
+          - { os: windows-latest, features: ffi, rust: "1.85.0" }
           - { os: windows-latest, features: ffi, rust: stable }
           - { os: windows-latest, features: arrow, rust: stable }
     env:
